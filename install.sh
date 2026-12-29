@@ -5,7 +5,7 @@
 # not put in place unless it matches.
 #
 # usage: bash install.sh            (set ANIMA_HOME to install elsewhere; the default is ~/anima)
-#        bash install.sh --fast     also installs prebuilt AVX-512 VNNI (+ BF16) fast engine into bin-fast/ when available
+#        bash install.sh --fast     kept for backward compatibility (fast engine is built into bin-lowmem since v1.3)
 #        bash install.sh --snapref  also installs the SnapRef v3 adapter (764 MB), for drawing the character of a
 #                                   reference picture without a LoRA. Once installed, later runs keep it.
 #
@@ -14,13 +14,11 @@
 #   ANIMA_USER_AGENT  Optional User-Agent string passed to curl
 #   ANIMA_U24_MIRROR  Optional Ubuntu mirror base URL for GLIBC < 2.38 compatibility runtime
 #   ANIMA_JOBS        Parallel connections for large-file Range downloads (default: 6; set 1 to disable Range splitting)
-#   ANIMA_FAST_TAG    GitHub Release tag for prebuilt bin-fast (default: anima-fast-1)
-#   ANIMA_FAST_URL    Optional direct URL override for prebuilt bin-fast zip
 #
 # Files found in assets/ next to this script are used instead of being downloaded (same SHA256 check).
 set -euo pipefail
 
-VERSION=1.2-gemini3  # fork of sepiablue-ai/anima-cpu v1.2 with Debian 12 / Gemini VM, parallel setup & AVX-512 fast engine
+VERSION=1.3-gemini1  # fork of sepiablue-ai/anima-cpu v1.3 (anima-lowmem-7 built-in fast engine) with Debian 12 / Gemini VM & parallel setup
 
 SNAPREF=0
 FAST=0
@@ -66,11 +64,11 @@ SNAPREF_MODEL='snapref_v3.safetensors|763737160|bb386052eb97e8339c26711c05d297fb
 
 # sd-cli: stable-diffusion.cpp master-1239-786ac39 with SnapRef (fork sepiablue-ai/stable-diffusion.cpp, branch
 # anima-snapref, c449be7) and the patches in patches/, built with the CMake options of the upstream
-# Linux release plus GGML_LLAMAFILE=ON.
+# Linux release plus GGML_LLAMAFILE=ON. The source is branch anima-lowmem; `sd-cli --version` tells the commit.
 # It goes to bin-lowmem/, so that a bin/ or bin-snapref/ of an earlier anima-cpu stays as it is.
-SD_TAG=anima-lowmem-6
-SD_URL=https://github.com/sepiablue-ai/stable-diffusion.cpp/releases/download/anima-lowmem-6/sd-anima-lowmem-6-bin-Linux-Ubuntu-24.04-x86_64.zip
-SD_SHA=61e6c833daf84c85dbf9e83e41899e906694a30c6f69f4df82f9641427d72368
+SD_TAG=anima-lowmem-7
+SD_URL=https://github.com/sepiablue-ai/stable-diffusion.cpp/releases/download/anima-lowmem-7/sd-anima-lowmem-7-bin-Linux-Ubuntu-24.04-x86_64.zip
+SD_SHA=2b862e82ab72d71c20512e6bea404c3158c254a76f6f6e6c7985dc6c0e19f9fa
 
 # saved as | bytes | SHA256 | URL
 MODELS='
@@ -389,87 +387,13 @@ install_sd_cli() {
 
 install_fast_cli() {
   [ "$FAST" = 1 ] || return 0
-  local cpu target zip_name fast_tag fast_url sha_url expected_sha started
-  cpu=" $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2) "
-  for f in avx512f avx512cd avx512bw avx512dq avx512vl avx512_vnni; do
-    case "$cpu" in
-      *" $f "*) ;;
-      *) say "note: CPU lacks $f; skipping bin-fast (using bin-lowmem)"; return 0 ;;
-    esac
-  done
-
-  if case "$cpu" in *" avx512_bf16 "*) true ;; *) false ;; esac && case "$cpu" in *" avx512vbmi "*) true ;; *) false ;; esac; then
-    target="avx512-vnni-bf16"
-  else
-    target="avx512-vnni"
-  fi
-
-  fast_tag="${ANIMA_FAST_TAG:-anima-fast-1}"
-  if [ "$(cat bin-fast/.fast-tag 2>/dev/null || true)" = "${fast_tag}:${target}" ] && [ -x bin-fast/sd-cli ]; then
-    return 0
-  fi
-
-  zip_name="sd-anima-fast-${target}-Linux-Ubuntu-24.04-x86_64.zip"
-  fast_url="${ANIMA_FAST_URL:-https://github.com/f4ah6o/anima-cpu/releases/download/${fast_tag}/${zip_name}}"
-  sha_url="${fast_url}.sha256"
-
-  say "downloading: $zip_name"
-  if ! curl -fsSL --retry 2 "${CURL_UA_ARGS[@]}" -o sd-fast.zip.part "$fast_url"; then
-    rm -f sd-fast.zip.part
-    say "note: prebuilt bin-fast not available at $fast_url (run 'bash tools/build_fast.sh' or trigger the Build Fast Engine workflow); using bin-lowmem"
-    return 0
-  fi
-
-  expected_sha=$(curl -fsSL --retry 2 "${CURL_UA_ARGS[@]}" "$sha_url" 2>/dev/null | awk '{print $1}' || true)
-  if [ -n "$expected_sha" ] && [ "$(sha_of sd-fast.zip.part)" != "$expected_sha" ]; then
-    rm -f sd-fast.zip.part
-    fail "SHA256 mismatch for $zip_name"
-  fi
-  mv sd-fast.zip.part sd-fast.zip
-
-  rm -rf bin-fast.new
-  if command -v unzip >/dev/null 2>&1; then
-    unzip -q -o sd-fast.zip -d bin-fast.new
-  else
-    python3 -m zipfile -e sd-fast.zip bin-fast.new
-  fi
-  chmod +x bin-fast.new/sd-cli bin-fast.new/sd-server bin-fast.new/*.so* 2>/dev/null || true
-
-  if started=$(bin-fast.new/sd-cli --version 2>&1); then
-    :
-  else
-    case "$started" in
-      *GLIBC_*|*GLIBCXX_*)
-        setup_u24_runtime "$DEST/bin-fast.new"
-        started=$(bin-fast.new/sd-cli --version 2>&1) || { rm -rf bin-fast.new sd-fast.zip; say "note: bin-fast failed to start even with compatibility runtime; keeping bin-lowmem"; return 0; }
-        ;;
-      *)
-        rm -rf bin-fast.new sd-fast.zip
-        say "note: bin-fast failed to start ($started); keeping bin-lowmem"
-        return 0
-        ;;
-    esac
-  fi
-
-  printf '%s\n' "${fast_tag}:${target}" > bin-fast.new/.fast-tag
-  rm -rf bin-fast && mv bin-fast.new bin-fast && rm -f sd-fast.zip
-  say "sd-cli (bin-fast/$target): $started"
+  say "note: --fast is now built into bin-lowmem ($SD_TAG) by default; no separate bin-fast download is needed"
 }
 
 write_auto_launcher() {
   cat > "$DEST/sd-cli" << 'EOF'
 #!/bin/sh
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if [ -x "$DIR/bin-fast/sd-cli" ] && [ -f "$DIR/bin-fast/.cpu" ]; then
-  flags=" $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2) "
-  ok=1
-  for f in $(cat "$DIR/bin-fast/.cpu"); do
-    case "$flags" in *" $f "*) ;; *) ok=0; break ;; esac
-  done
-  if [ "$ok" = 1 ]; then
-    exec "$DIR/bin-fast/sd-cli" "$@"
-  fi
-fi
 exec "$DIR/bin-lowmem/sd-cli" "$@"
 EOF
   chmod +x "$DEST/sd-cli"
