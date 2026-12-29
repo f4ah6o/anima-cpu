@@ -2,7 +2,12 @@
 
 日本語 | [English](README.en.md)
 
-**バージョン: v1.2**（[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
+**バージョン: v1.2-gemini1**（`sepiablue-ai/anima-cpu` v1.2 ベース。[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
+
+> **このフォーク（`f4ah6o/anima-cpu`）での追加対応:**
+> - **Debian 12 / GLIBC < 2.38 自動互換対応:** 公式プリビルド `sd-cli`（Ubuntu 24.04 向け）が GLIBC/GLIBCXX 不足で起動しない環境でも、`install.sh` が `sudo` なしで Ubuntu 24.04 互換ライブラリを `$ANIMA_HOME/u24-runtime` に展開し、`bin-lowmem/sd-cli` に透過的 POSIX `#!/bin/sh` ラッパーを自動配置します。
+> - **空き容量フォールバック & `ANIMA_USER_AGENT` 対応:** `$HOME` の空き容量が少ない場合は自動で `/tmp/anima` へフォールバックし、`ANIMA_USER_AGENT` 環境変数で `curl` の User-Agent 指定に対応します。
+> - **Gemini VM 実測（2026-12-29、Intel Xeon Platinum 8481C / 2 vCPU / Debian 12）:** 1216×832 二段階生成（`-W 608 -H 416 --steps 4 --hires --hires-width 1216 --hires-height 832 --hires-sigmas 0.8,0.0`）が **1分54秒**（DGL 113.88秒）で完走。
 
 GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima のイラストを生成するための手順とスクリプトです。
 
@@ -83,7 +88,7 @@ GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima の�
 Linux x86_64 用。`curl` と `sha256sum`、zip 展開用に `unzip` か `python3` が必要。
 
 ```sh
-git clone --depth 1 https://github.com/sepiablue-ai/anima-cpu ~/anima-cpu
+git clone --depth 1 https://github.com/f4ah6o/anima-cpu ~/anima-cpu
 bash ~/anima-cpu/install.sh
 ```
 
