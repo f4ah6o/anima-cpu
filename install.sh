@@ -55,6 +55,7 @@ fi
 [ -f "$DEST/snapref_v3.safetensors" ] && SNAPREF=1
 ASSETS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/assets"
 ANIMA_JOBS="${ANIMA_JOBS:-6}"
+case "$ANIMA_JOBS" in ''|*[!0-9]*) ANIMA_JOBS=6 ;; esac
 
 SNAPREF_MODEL='snapref_v3.safetensors|763737160|bb386052eb97e8339c26711c05d297fbd5e7e555dedf29ab2f01542b62bbc655|https://huggingface.co/0ppxnhximxr/snapref-v3/resolve/main/snapref_v3.safetensors'
 
@@ -153,9 +154,12 @@ def fetch_chunk(r):
             buf = proc.stdout.read(262144)
             if not buf:
                 break
-            os.pwrite(fd_w, buf, pos)
-            pos += len(buf)
-            written += len(buf)
+            view = memoryview(buf)
+            while view:
+                n = os.pwrite(fd_w, view, pos)
+                pos += n
+                written += n
+                view = view[n:]
     finally:
         os.close(fd_w)
         proc.stdout.close()
