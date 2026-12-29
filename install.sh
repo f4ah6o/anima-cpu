@@ -12,11 +12,12 @@
 #   ANIMA_HOME        Destination directory (default: ~/anima; auto-falls back to /tmp/anima if $HOME is nearly full)
 #   ANIMA_USER_AGENT  Optional User-Agent string passed to curl
 #   ANIMA_U24_MIRROR  Optional Ubuntu mirror base URL for GLIBC < 2.38 compatibility runtime
+#   ANIMA_JOBS        Parallel connections for large-file Range downloads (default: 6; set 1 to disable Range splitting)
 #
 # Files found in assets/ next to this script are used instead of being downloaded (same SHA256 check).
 set -euo pipefail
 
-VERSION=1.2-gemini1  # fork of sepiablue-ai/anima-cpu v1.2 with Debian 12 / Gemini VM support
+VERSION=1.2-gemini2  # fork of sepiablue-ai/anima-cpu v1.2 with Debian 12 / Gemini VM & parallel fast setup
 
 SNAPREF=0
 for arg in "$@"; do
@@ -53,6 +54,7 @@ fi
 
 [ -f "$DEST/snapref_v3.safetensors" ] && SNAPREF=1
 ASSETS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/assets"
+ANIMA_JOBS="${ANIMA_JOBS:-6}"
 
 SNAPREF_MODEL='snapref_v3.safetensors|763737160|bb386052eb97e8339c26711c05d297fbd5e7e555dedf29ab2f01542b62bbc655|https://huggingface.co/0ppxnhximxr/snapref-v3/resolve/main/snapref_v3.safetensors'
 
@@ -90,11 +92,100 @@ fi
 sha_of() { sha256sum "$1" | cut -d' ' -f1; }
 size_of() { wc -c < "$1" | tr -d ' '; }
 
-# fetch URL OUT SHA256 [BYTES]
+# fast_range_download URL OUT_PART SIZE JOBS
+# Downloads a large file using parallel HTTP Range requests via curl, writing directly
+# at each chunk's file offset (zero extra temporary disk space). Returns non-zero if the
+# server does not support Range or any chunk fails so caller can fall back to single curl.
+fast_range_download() {
+  local url=$1 out_part=$2 size=$3 jobs=$4
+  command -v python3 >/dev/null 2>&1 || return 1
+  ANIMA_DL_URL="$url" ANIMA_DL_OUT="$out_part" ANIMA_DL_SIZE="$size" ANIMA_DL_JOBS="$jobs" \
+    ANIMA_UA="${ANIMA_USER_AGENT:-}" python3 - << 'PYEOF'
+import concurrent.futures, math, os, subprocess, sys
+
+url = os.environ["ANIMA_DL_URL"]
+out = os.environ["ANIMA_DL_OUT"]
+size = int(os.environ["ANIMA_DL_SIZE"])
+jobs = max(2, int(os.environ["ANIMA_DL_JOBS"]))
+ua = os.environ.get("ANIMA_UA", "")
+
+base_cmd = ["curl", "-fsS", "--retry", "3"]
+if ua:
+    base_cmd += ["-A", ua]
+
+# Resolve final redirect URL once so every worker hits the CDN directly
+try:
+    final_url = subprocess.check_output(
+        base_cmd + ["-L", "-I", "-o", os.devnull, "-w", "%{url_effective}", url],
+        stderr=subprocess.DEVNULL,
+    ).decode("utf-8").strip()
+    if not final_url:
+        final_url = url
+except Exception:
+    sys.exit(1)
+
+# Pre-allocate target file to exact size
+fd = os.open(out, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o644)
+try:
+    os.ftruncate(fd, size)
+finally:
+    os.close(fd)
+
+# Split into ~16-32 MB chunks (at least jobs chunks) for good load balance
+chunk = max(8 * 1024 * 1024, min(32 * 1024 * 1024, math.ceil(size / (jobs * 2))))
+ranges = []
+off = 0
+while off < size:
+    end = min(size - 1, off + chunk - 1)
+    ranges.append((off, end))
+    off = end + 1
+
+def fetch_chunk(r):
+    start, end = r
+    expected = end - start + 1
+    cmd = base_cmd + ["-L", "-r", f"{start}-{end}", final_url]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    fd_w = os.open(out, os.O_WRONLY)
+    written = 0
+    try:
+        pos = start
+        while True:
+            buf = proc.stdout.read(262144)
+            if not buf:
+                break
+            os.pwrite(fd_w, buf, pos)
+            pos += len(buf)
+            written += len(buf)
+    finally:
+        os.close(fd_w)
+        proc.stdout.close()
+        err = proc.stderr.read()
+        proc.stderr.close()
+        rc = proc.wait()
+    if rc != 0 or written != expected:
+        raise RuntimeError(f"range {start}-{end} failed (rc={rc}, got={written}/{expected}): {err[:120]!r}")
+
+try:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+        futs = [ex.submit(fetch_chunk, r) for r in ranges]
+        for f in concurrent.futures.as_completed(futs):
+            f.result()
+except Exception:
+    try:
+        os.remove(out)
+    except OSError:
+        pass
+    sys.exit(1)
+PYEOF
+}
+
+# fetch URL OUT SHA256 [BYTES] [QUIET]
 # Uses OUT as is when it exists with the right size. Otherwise downloads into OUT.part
 # (resuming a partial one), checks it, and only then moves it into place.
 fetch() {
-  local url=$1 out=$2 sha=$3 size=${4:-}
+  local url=$1 out=$2 sha=$3 size=${4:-} quiet=${5:-0}
+  local t0
+  t0=$(date +%s)
   if [ -f "$out" ]; then
     if [ -n "$size" ] && [ "$(size_of "$out")" = "$size" ]; then return 0; fi
     if [ -z "$size" ] && [ "$(sha_of "$out")" = "$sha" ]; then return 0; fi
@@ -111,14 +202,25 @@ fetch() {
     fail "$out has no download address yet; put it in $ASSETS/"
   else
     say "downloading: $out"
-    curl -fL --retry 3 -C - "${CURL_UA_ARGS[@]}" -o "$out.part" "$url" \
-      || fail "cannot download $url (run this again to resume)"
+    local used_range=0
+    if [ -n "$size" ] && [ ! -f "$out.part" ] && [ "$size" -ge 33554432 ] && [ "${ANIMA_JOBS:-1}" -gt 1 ]; then
+      if fast_range_download "$url" "$out.part" "$size" "$ANIMA_JOBS"; then
+        used_range=1
+      fi
+    fi
+    if [ "$used_range" = 0 ]; then
+      local curl_opts=(-fL --retry 3 -C -)
+      [ "$quiet" = 1 ] && curl_opts+=(-sS)
+      curl "${curl_opts[@]}" "${CURL_UA_ARGS[@]}" -o "$out.part" "$url" \
+        || fail "cannot download $url (run this again to resume)"
+    fi
   fi
   if [ "$(sha_of "$out.part")" != "$sha" ]; then
     rm -f "$out.part"
     fail "SHA256 mismatch for $out (the damaged file was not installed). If it happens again, the file at the source may have changed"
   fi
   mv "$out.part" "$out"
+  say "ready: $out ($(( $(date +%s) - t0 ))s)"
 }
 
 # setup_u24_runtime BIN_DIR
@@ -139,7 +241,7 @@ setup_u24_runtime() {
     rm -rf "$tmpdebs" "$rtdir.new"
     mkdir -p "$tmpdebs" "$rtdir.new"
     ANIMA_TMPDEBS="$tmpdebs" ANIMA_UA="${ANIMA_USER_AGENT:-}" ANIMA_MIRROR="${ANIMA_U24_MIRROR:-}" python3 - << 'PYEOF'
-import os, re, subprocess, sys
+import concurrent.futures, os, re, subprocess, sys
 
 tmpdebs = os.environ["ANIMA_TMPDEBS"]
 ua = os.environ.get("ANIMA_UA", "")
@@ -161,9 +263,10 @@ def fetch_text(url):
     return subprocess.check_output(curl_cmd([url]), stderr=subprocess.DEVNULL).decode("utf-8", errors="ignore")
 
 working = None
+glibc_html = None
 for m in mirrors:
     try:
-        fetch_text(m + "pool/main/g/glibc/")
+        glibc_html = fetch_text(m + "pool/main/g/glibc/")
         working = m
         break
     except Exception:
@@ -173,6 +276,12 @@ if not working:
     sys.stderr.write("anima-cpu install: could not reach any Ubuntu mirror for compatibility runtime\n")
     sys.exit(1)
 
+gcc_html = fetch_text(working + "pool/main/g/gcc-14/")
+index_html = {
+    "pool/main/g/glibc/": glibc_html,
+    "pool/main/g/gcc-14/": gcc_html,
+}
+
 targets = [
     ("pool/main/g/glibc/", r'href="(libc6_2\.39-[^"]+_amd64\.deb)"'),
     ("pool/main/g/gcc-14/", r'href="(libstdc[^"]+_amd64\.deb)"'),
@@ -180,20 +289,26 @@ targets = [
     ("pool/main/g/gcc-14/", r'href="(libgomp1_[^"]+_amd64\.deb)"'),
 ]
 
-cache = {}
+downloads = []
 for rel, pat in targets:
-    base = working + rel
-    if base not in cache:
-        cache[base] = fetch_text(base)
-    matches = sorted(set(re.findall(pat, cache[base])))
+    matches = sorted(set(re.findall(pat, index_html[rel])))
     if not matches:
-        sys.stderr.write(f"anima-cpu install: package matching {pat} not found at {base}\n")
+        sys.stderr.write(f"anima-cpu install: package matching {pat} not found at {working + rel}\n")
         sys.exit(1)
     fname = matches[-1]
-    url = base + fname
+    url = working + rel + fname
     dst = os.path.join(tmpdebs, fname.replace("%2b", "+").replace("%2B", "+"))
-    sys.stderr.write(f"downloading compat runtime: {os.path.basename(dst)}\n")
+    downloads.append((url, dst))
+
+def dl_one(item):
+    url, dst = item
     subprocess.check_call(curl_cmd(["-o", dst, url]))
+    sys.stderr.write(f"downloaded compat runtime: {os.path.basename(dst)}\n")
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    futs = [ex.submit(dl_one, item) for item in downloads]
+    for f in concurrent.futures.as_completed(futs):
+        f.result()
 PYEOF
     for f in "$tmpdebs"/*.deb; do
       dpkg-deb -x "$f" "$rtdir.new"
@@ -225,57 +340,75 @@ WRAPEOF
   done
 }
 
+install_sd_cli() {
+  if [ "$(cat bin-lowmem/.sd-tag 2>/dev/null || true)" != "$SD_TAG" ] || [ ! -x bin-lowmem/sd-cli ]; then
+    fetch "$SD_URL" sd-lowmem.zip "$SD_SHA" "" 1
+    rm -rf bin-lowmem.new
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q -o sd-lowmem.zip -d bin-lowmem.new
+    else
+      python3 -m zipfile -e sd-lowmem.zip bin-lowmem.new
+    fi
+    chmod +x bin-lowmem.new/sd-cli bin-lowmem.new/sd-server bin-lowmem.new/*.so* 2>/dev/null || true
+    local started missing
+    if started=$(bin-lowmem.new/sd-cli --version 2>&1); then
+      :
+    else
+      case "$started" in
+        *GLIBC_*|*GLIBCXX_*)
+          setup_u24_runtime "$DEST/bin-lowmem.new"
+          started=$(bin-lowmem.new/sd-cli --version 2>&1) || { rm -rf bin-lowmem.new; fail "sd-cli does not start even with compatibility runtime: $started"; }
+          ;;
+        *)
+          missing=$(ldd bin-lowmem.new/sd-cli 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ' | sed 's/ $//' || true)
+          rm -rf bin-lowmem.new
+          if [ -n "$missing" ]; then
+            case "$missing" in
+              *libgomp*) fail "sd-cli needs $missing, which is missing. Install it (e.g. sudo apt install libgomp1), then run this again" ;;
+              *) fail "sd-cli needs libraries that are missing: $missing" ;;
+            esac
+          fi
+          fail "sd-cli does not start: $started"
+          ;;
+      esac
+    fi
+    printf '%s\n' "$SD_TAG" > bin-lowmem.new/.sd-tag
+    rm -rf bin-lowmem && mv bin-lowmem.new bin-lowmem && rm -f sd-lowmem.zip
+    say "sd-cli: $started"
+  fi
+}
+
 mkdir -p "$DEST/loras" "$DEST/outputs"
 cd "$DEST"
 
-# --- stable-diffusion.cpp (extracted into bin-lowmem/) ---
-if [ "$(cat bin-lowmem/.sd-tag 2>/dev/null || true)" != "$SD_TAG" ] || [ ! -x bin-lowmem/sd-cli ]; then
-  fetch "$SD_URL" sd-lowmem.zip "$SD_SHA"
-  rm -rf bin-lowmem.new
-  if command -v unzip >/dev/null 2>&1; then
-    unzip -q -o sd-lowmem.zip -d bin-lowmem.new
-  else
-    python3 -m zipfile -e sd-lowmem.zip bin-lowmem.new
-  fi
-  chmod +x bin-lowmem.new/sd-cli bin-lowmem.new/sd-server bin-lowmem.new/*.so* 2>/dev/null || true
-  if started=$(bin-lowmem.new/sd-cli --version 2>&1); then
-    :
-  else
-    case "$started" in
-      *GLIBC_*|*GLIBCXX_*)
-        setup_u24_runtime "$DEST/bin-lowmem.new"
-        started=$(bin-lowmem.new/sd-cli --version 2>&1) || { rm -rf bin-lowmem.new; fail "sd-cli does not start even with compatibility runtime: $started"; }
-        ;;
-      *)
-        missing=$(ldd bin-lowmem.new/sd-cli 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ' | sed 's/ $//' || true)
-        rm -rf bin-lowmem.new
-        if [ -n "$missing" ]; then
-          case "$missing" in
-            *libgomp*) fail "sd-cli needs $missing, which is missing. Install it (e.g. sudo apt install libgomp1), then run this again" ;;
-            *) fail "sd-cli needs libraries that are missing: $missing" ;;
-          esac
-        fi
-        fail "sd-cli does not start: $started"
-        ;;
-    esac
-  fi
-  printf '%s\n' "$SD_TAG" > bin-lowmem.new/.sd-tag
-  rm -rf bin-lowmem && mv bin-lowmem.new bin-lowmem && rm -f sd-lowmem.zip
-  say "sd-cli: $started"
-fi
+# --- run sd-cli (+ compat runtime) and all model downloads in parallel ---
+PIDS=()
+install_sd_cli &
+PIDS+=($!)
 
-# --- models ---
-printf '%s\n' "$MODELS" | while IFS='|' read -r name size sha url; do
+while IFS='|' read -r name size sha url; do
   [ -n "$name" ] || continue
-  fetch "$url" "$name" "$sha" "$size"
-done
+  fetch "$url" "$name" "$sha" "$size" 1 &
+  PIDS+=($!)
+done << EOF
+$MODELS
+EOF
 
-# --- SnapRef (only with --snapref, or when it was installed before) ---
 if [ "$SNAPREF" = 1 ]; then
-  printf '%s\n' "$SNAPREF_MODEL" | while IFS='|' read -r name size sha url; do
-    fetch "$url" "$name" "$sha" "$size"
-  done
+  IFS='|' read -r name size sha url << EOF
+$SNAPREF_MODEL
+EOF
+  fetch "$url" "$name" "$sha" "$size" 1 &
+  PIDS+=($!)
 fi
+
+FAILED=0
+for pid in "${PIDS[@]}"; do
+  if ! wait "$pid"; then
+    FAILED=1
+  fi
+done
+[ "$FAILED" = 0 ] || fail "one or more downloads or setup steps failed (re-run install.sh to resume)"
 
 # --- what SnapRef read from the reference pictures (refs/cache, about 220 MB each): keep the 5 used last ---
 if [ -d refs/cache ]; then
