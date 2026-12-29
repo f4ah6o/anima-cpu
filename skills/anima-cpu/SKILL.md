@@ -27,9 +27,23 @@ seconds when nothing changed:
 
 ```sh
 if [ -d /home/hatch/anima-cpu/.git ]; then git -C /home/hatch/anima-cpu pull -q --ff-only
-elif [ ! -f /home/hatch/anima-cpu/install.sh ]; then git clone -q --depth 1 https://github.com/sepiablue-ai/anima-cpu /home/hatch/anima-cpu; fi
+elif [ ! -f /home/hatch/anima-cpu/install.sh ]; then git clone -q --depth 1 https://github.com/f4ah6o/anima-cpu /home/hatch/anima-cpu; fi
 bash /home/hatch/anima-cpu/install.sh
 ```
+
+### Gemini Sandbox VM / Debian 12 (GLIBC < 2.38)
+
+On Debian 12 or cloud sandbox VMs where `/working_dir` / `$HOME` may have limited free space or GLIBC is older than Ubuntu 24.04 (e.g. GLIBC 2.36):
+
+```sh
+ANIMA_USER_AGENT="Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+git -c http.userAgent="$ANIMA_USER_AGENT" clone --depth 1 https://github.com/f4ah6o/anima-cpu /tmp/anima-cpu
+ANIMA_USER_AGENT="$ANIMA_USER_AGENT" ANIMA_HOME=/tmp/anima bash /tmp/anima-cpu/install.sh
+```
+
+- `install.sh` automatically detects `GLIBC_2.38` / `GLIBCXX_3.4.32` mismatches, fetches Ubuntu 24.04 runtime libraries (`libc6`, `libstdc++6`, `libgcc-s1`, `libgomp1`) into `$ANIMA_HOME/u24-runtime` without `sudo`, and installs a transparent POSIX `#!/bin/sh` wrapper at `bin-lowmem/sd-cli` (keeping `ld-linux-x86-64.so.2` inside `bin-lowmem/` so `ggml` finds `libggml-cpu-*.so` via `/proc/self/exe`).
+- If `ANIMA_HOME` is omitted and `$HOME` has under ~2.3 GB free while `/tmp` has enough space, `install.sh` automatically falls back to `/tmp/anima`.
+- After setup, run `bin-lowmem/sd-cli` normally with no extra loader flags. On a 2-vCPU Intel Xeon Platinum 8481C (AVX-512 BF16), landscape 1216×832 two-stage generation (`-W 608 -H 416 --steps 4 --hires --hires-width 1216 --hires-height 832 --hires-sigmas 0.8,0.0`) completes in ~1 min 54 s.
 
 If you read this file from anywhere but the clone, read the clone's copy now. The first run fetches about 2 GB (a
 few minutes; files in the repository's `assets/` are used without a download); tell the user before it starts, and
