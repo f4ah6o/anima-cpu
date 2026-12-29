@@ -347,3 +347,81 @@ Fresh install of `install.sh --snapref` into an isolated directory succeeded (ex
 | SnapRef (seed 42, cache hit) | 227.4 s | 190.5 s (first run without cache: 225.0 s) | -16% |
 
 All three pairs matched in composition with no breakdown (see `docs/images/muse_v11_vs_v12_832x1216.jpg`); SnapRef cache miss and hit runs produced byte-identical images. Removing `--vae-tiling` changes the reference VAE latent, so a v1.1 tiled SnapRef cache is recreated once under v1.2. On a separate Muse host with Intel Xeon Platinum 8321HC (`libggml-cpu-cooperlake.so`, AVX-512 BF16), two-stage 832×1216 (383.9 s), character LoRA (211.3 s), and SnapRef first/second runs (285.8 s / 221.7 s, byte-identical) all completed cleanly.
+
+## The fast engine (2026-12-29)
+
+Part of the released sd-cli since v1.3 (`anima-lowmem-7`). This section was measured by robustonian before that, except for the times on Muse and the check of `sapphirerapids`: "released" is v1.2 (`anima-lowmem-6`), "fast" the same source (commit `007deba`, the same two `ggml` patches) with `patches/fast_ggml.patch` and `patches/fast_engine.patch`, built for the CPU at hand by a script (`tools/build_fast.sh`, removed in v1.3). The aim was speed without any change to the image: every sum is formed and rounded in the order of the released code.
+
+AMD Ryzen AI Max+ 395 (Zen 5, 16 cores, 512-bit data paths, libggml-cpu for `zen4`), 128 GB, Ubuntu 24.04, GCC 13.3, the published Q4_K_M. This computer is limited by power, not by its clock: set to 54 W it draws about 80 W for the first 2 to 3 s and 54 W from then on. So what counts is the work per operation, and images drawn one right after the other take about 10 % longer than after a rest.
+
+### Times
+
+`sd-cli` as in SKILL.md without `-t` (16 threads), from start to saved file. The two engines in turn, each run after a rest of 8 s, median of 3 (every run within 10 % of its median):
+
+| | Released | Fast | | Decoding |
+|---|---:|---:|---:|---|
+| 512×512, 4 steps | 5.09 s | 2.52 s | 2.02× | 0.53 → 0.16 s |
+| 832×1216, two stages (4 + 1) | 11.14 s | 5.52 s | 2.02× | 1.54 → 0.72 s |
+| 512×512, character LoRA (rank 16) | 7.47 s | 3.24 s | 2.31× | |
+| 832×1216, two stages, character LoRA | 13.86 s | 6.74 s | 2.06× | |
+| 512×512, SnapRef, reference already read | 6.97 s | 3.10 s | 2.25× | |
+
+One run each, as logged by sd-cli: SnapRef with a new reference 8.65 → 4.58 s; SnapRef with `--snapref-strength 1.5`, whose attention is not rewritten, 7.33 → 4.55 s; 2048×2048, one step in one stage, 40.6 → 26.7 s (the larger the image, the more of the time goes to the products of attention, which the release already does with BF16). With `sd-server`, which keeps the model loaded, previews and saving included (4 runs each): 512×512 3.90 → 2.20 s, 832×1216 9.92 → 5.25 s.
+
+On Muse's VM, 832×1216, with the same images (a shared CPU: the times change from run to run):
+
+| | Released | Fast | Change |
+|---|---:|---:|---:|
+| t2i | 154.5 s | 116.8 s | -24% |
+| Character LoRA | 151.5 s | 128.7 s | -15% |
+| SnapRef | 218.7 s | 167.1 s | -24% |
+
+As on a small VM, with 2 cores, `-t 2` and a limit of 1200 MB without swap (1 step, 512×512, one run each): 6.65 → 3.48 s; SnapRef, new reference 13.94 → 9.14 s, the next image 7.97 → 4.51 s.
+
+How much is gained depends on the CPU. In the virtual machines below, with `sd-server`, the time falls to 70 to 77 % without BF16 (as Cascade Lake or Ice Lake) and to about 55 % with it (as Cooper Lake).
+
+Threads of the fast engine wait for each other by looking again and again, but give up the processor when that takes longer than microseconds. Without this it was slower than the released engine wherever its threads do not all have a core to themselves. Seconds for two steps of 512×512 (256×256 in the last line), median of 2 to 4:
+
+| | Released | Fast |
+|---|---:|---:|
+| 16 threads, all cores free | 2.51 | 1.47 |
+| 16 threads on 8 cores | 3.02 | 1.84 |
+| 16 threads on 2 cores | 8.28 | 5.41 (12.9 without giving up the processor) |
+| limited to 4 processors' worth of time (`CPUQuota=400%`) | 9.12 | 5.39 |
+| 16 other programs busy, drawing with `nice 5` | 5.60 | 3.76 |
+| VM with 16 processors, 16 programs busy on its host | 4.89 | 2.71 |
+| VM with 2 processors that share one core, `-t 2` | 6.26 | 3.53 |
+
+Power profile of Ubuntu, 512×512 with the fast engine: power saver 2.49 s, balanced 2.24 s, performance 2.20 to 2.26 s.
+
+| Peak anonymous memory | Released | Fast |
+|---|---:|---:|
+| 512×512 | 219 MB | 172 MB |
+| 832×1216, two stages | 518 MB | 495 MB |
+| 512×512, SnapRef, reference already read | 725 MB | 194 MB |
+| 512×512, SnapRef, new reference | 830 MB | 894 MB |
+
+### What changed
+
+- **Products with Q4_K and Q6_K weights:** 6 rows × 32 columns at a time with VNNI, all sums in registers: about 95 instead of 60 multiplications per cycle and core, and at a steady 54 W 3.15 to 3.4 instead of 1.7 to 2.35 TMAC/s for all cores.
+- **Self-attention, cross-attention and feed-forward,** from the normalization to the addition of the result, are one operation each. The some 20 steps of each used to write and read again tensors that fit in no cache. LoRAs (F32, F16, BF16, Q8_0; rank a multiple of 4, up to 128; up to 8 at once) and the keys and values of SnapRef are part of it.
+- **Convolutions** run over the picture where it is, without `im2col`. In decoding and encoding, channels that are all zero (the frame before the first) are left out, and the four equal frames that stand for one picture are computed once.
+- **Around it:** a flat table for the tokenizer (0.25 s → 9 ms), PNG written on all cores (832×1216: 110 → 5 ms, and 15 % smaller), 2 MB pages, no fixed waits while loading, the SnapRef adapter converted on several threads.
+
+With the text prompt alone, 98 % of the time of the graphs is now spent in these kernels. `SD_FAST_MATMUL=0`, `SD_FAST_BLOCK=0` and `SD_FAST_CONV=0` turn them off one by one; the image stays the same.
+
+### Is it the same image?
+
+Compared by pixel (PNG files differ, as they are compressed differently), seed 7, mostly small sizes:
+
+- 55 combinations: sizes from 176×704 to 640×208 with odd numbers of tokens, 1 to 9 steps, CFG 1 / 3 / 4, short, long, weighted and Japanese prompts, two stages, LoRAs of rank 4 to 128 in three types and two at once, img2img, the full VAE, tiles, bands of 8 MB and none, blocks streamed from the disk, each `SD_` switch of the release, 1 / 2 / 3 / 7 / 32 threads, and SnapRef with references of odd sizes, two references, four LoRA types, another strength and mode, CFG and two stages. All identical, as was one image of 2048×2048.
+- Built with the options of the release, which makes a library for every kind of CPU: each of the 13 from `x64` to `zen4`, run on this CPU, draws the same image as the released library of that name, and faster (those with AVX2 and later also with SnapRef, six of them with a LoRA). So the two patches could go into the release itself, for machines that cannot build. The 14th, `sapphirerapids`, needs AMX and could not be run on this CPU; it was checked later, see the next item.
+- The `sapphirerapids` library, on a Xeon with AMX, with the zip of the release (`anima-lowmem-7`, SHA256 `2b862e82…`): 832×1216 with the text prompt alone, a character LoRA and SnapRef, all three identical to v1.2 to the last pixel. Times, one run each: 96.1 → 65.7 s, 108.5 → 85.2 s and 144.2 → 91.8 s (32 %, 21 % and 36 % less).
+- 18 kinds of images with `sd-server` (also other samplers, the step-skipping `--cache-mode`s, painted areas), and images after a cancelled one: identical.
+- The tokenizer: 4.45 million comparisons with the old one, no difference.
+- Built with GCC 11.4 (Ubuntu 22.04), 12.2 (Debian 12), 13.3 (Ubuntu 24.04), 14.2 (Debian 13) and 15.3 (Fedora 43), six kinds of images each (one and two stages, CFG 3, LoRA, SnapRef, img2img): identical to the released engine on the same system. With glibc 2.41 and later both engines draw slightly different details than with 2.39, because its mathematical functions round differently.
+- Built in virtual machines (KVM on the CPU above) that present themselves as `EPYC-Genoa`, `Cooperlake`, `Icelake-Server` and `Cascadelake-Server`, three images with `sd-server` each: identical to the released engine, which takes another library on each of them. As `EPYC-Milan`, without AVX-512, the script built nothing.
+
+Another compiler may order additions differently, which moves details as in the sections above without lowering the quality.
+
+Not tried: machines other than those named here and in README.md, other compilers than GCC.

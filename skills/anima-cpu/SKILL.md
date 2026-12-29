@@ -1,6 +1,6 @@
 ---
 name: anima-cpu
-description: Generate Anima illustrations on the CPU alone with stable-diffusion.cpp, on a Linux x86-64 machine without a GPU and with little free memory, such as Muse's VM (about 1.1 GB free). Covers setting it up, generating an image, converting and applying character LoRAs made with sd-scripts, and drawing the character of a reference picture without a LoRA (SnapRef). Use when given this repository, or asked to draw or generate an illustration with Anima, to draw with a given LoRA, or to draw the character in a given picture (Animaで描いて, イラストを生成して, このLoRAで描いて, この画像の子を描いて). Not for working on this repository's own code, or for generating on a GPU.
+description: Generate Anima illustrations on the CPU alone with stable-diffusion.cpp, on a Linux x86-64 machine without a GPU and with little free memory, such as Muse's VM (about 1.1 GB free). Covers setting it up, generating an image, converting and applying character LoRAs (sd-scripts or ComfyUI format), and drawing the character of a reference picture without a LoRA (SnapRef). Use when given this repository, or asked to draw or generate an illustration with Anima, to draw with a given LoRA, or to draw the character in a given picture (Animaで描いて, イラストを生成して, このLoRAで描いて, この画像の子を描いて). Not for working on this repository's own code, or for generating on a GPU.
 ---
 
 # Drawing with anima-cpu
@@ -42,10 +42,10 @@ ANIMA_USER_AGENT="$ANIMA_USER_AGENT" ANIMA_HOME=/tmp/anima bash /tmp/anima-cpu/i
 ```
 
 - `install.sh` downloads `sd-cli`, the Ubuntu 24.04 compatibility runtime (when needed), and all models in parallel, using multi-connection HTTP Range downloads (`ANIMA_JOBS=6` by default, zero extra temp disk space) for large files. Cold setup from 0 bytes takes ~19 s on Gemini VM (down from ~90 s); re-runs take ~0.02 s.
-- **AVX-512 VNNI (+ BF16) fast engine (`bin-fast/`):** Based on `robustonian/anima-cpu`, draws pixel-identical images in roughly half the time on CPUs with AVX-512 VNNI + BF16 (including Xeon Sapphire Rapids / Zen 4 / Zen 5). Pass `--fast` to `install.sh` to fetch prebuilt binaries published by `.github/workflows/build-fast.yml` (with automatic `u24-runtime` wrapping on Debian 12), or build locally with `bash tools/build_fast.sh`. Use `$ANIMA_HOME/sd-cli` to automatically select `bin-fast/sd-cli` when supported and fall back to `bin-lowmem/sd-cli` otherwise.
+- **Built-in AVX-512 VNNI (+ BF16) fast engine (`anima-lowmem-7`, v1.3):** The released `bin-lowmem/sd-cli` now includes the fast engine by default, drawing pixel-identical images faster on AVX-512 VNNI CPUs (Xeon Sapphire Rapids / Zen 4 / Zen 5) with no extra flags (`$ANIMA_HOME/sd-cli` also forwards directly to `bin-lowmem/sd-cli`).
 - `install.sh` automatically detects `GLIBC_2.38` / `GLIBCXX_3.4.32` mismatches, fetches Ubuntu 24.04 runtime libraries (`libc6`, `libstdc++6`, `libgcc-s1`, `libgomp1`) into `$ANIMA_HOME/u24-runtime` without `sudo`, and installs a transparent POSIX `#!/bin/sh` wrapper at `bin-lowmem/sd-cli` (keeping `ld-linux-x86-64.so.2` inside `bin-lowmem/` so `ggml` finds `libggml-cpu-*.so` via `/proc/self/exe`).
 - If `ANIMA_HOME` is omitted and `$HOME` has under ~2.3 GB free while `/tmp` has enough space, `install.sh` automatically falls back to `/tmp/anima`.
-- After setup, run `bin-lowmem/sd-cli` normally with no extra loader flags. On a 2-vCPU Intel Xeon Platinum 8481C (AVX-512 BF16), landscape 1216×832 two-stage generation (`-W 608 -H 416 --steps 4 --hires --hires-width 1216 --hires-height 832 --hires-sigmas 0.8,0.0`) completes in ~1 min 54 s.
+- After setup, run `bin-lowmem/sd-cli` normally with no extra loader flags. On a 2-vCPU Intel Xeon Platinum 8481C (AVX-512 BF16), landscape 1216×832 two-stage generation (`-W 608 -H 416 --steps 4 --hires --hires-width 1216 --hires-height 832 --hires-sigmas 0.8,0.0`) completes in ~1 min 25 s (down from ~2 min 04 s in v1.2, pixel-identical).
 
 If you read this file from anywhere but the clone, read the clone's copy now. The first run fetches about 2 GB (a
 few minutes; files in the repository's `assets/` are used without a download); tell the user before it starts, and
@@ -93,7 +93,8 @@ bin-lowmem/sd-cli --diffusion-model anima-q4.gguf --llm qwen3-q4.gguf \
 
 ## 3. A character LoRA
 
-A LoRA made with sd-scripts (keys `lora_unet_*` / `lora_te_*`, as ComfyUI reads them) must be converted once:
+A LoRA made with sd-scripts (keys `lora_unet_*` / `lora_te_*`) or saved for ComfyUI (keys `diffusion_model.*` with
+`lora_A` / `lora_B`) must be converted once:
 
 ```sh
 python3 /home/hatch/anima-cpu/tools/convert_lora.py <the LoRA>.safetensors /home/hatch/anima/loras/<name>.safetensors
