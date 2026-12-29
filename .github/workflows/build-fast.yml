@@ -71,10 +71,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" artifacts/* \
+              --repo "$GITHUB_REPOSITORY" \
               --title "Anima Fast Engine ($TAG)" \
               --notes "Prebuilt AVX-512 VNNI / BF16 fast engine (bin-fast) based on robustonian/anima-cpu patches (65b002c) for Ubuntu 24.04 x86_64 (also usable on Debian 12 via install.sh u24-runtime)."
           fi
