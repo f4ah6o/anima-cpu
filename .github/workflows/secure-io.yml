@@ -26,7 +26,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           python -m secure_io keygen -o "$work/key"
-          echo '{"prompt":"green hills, blue sky"}' | python -m secure_io pack --key "$work/key" -o "$work/request"
+          python secure_io/browser_check.py "$work" compose
           python -m secure_io run --key "$work/key" -i "$work/request" -o "$work/response"
           python -m secure_io decrypt --key "$work/key" -i "$work/response" | python -m secure_io decode -o "$work"
           python -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.load(); assert im.size==(512,512)' "$work/images-0.png"

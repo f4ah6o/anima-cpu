@@ -26,3 +26,7 @@ Use one private --seen-dir per key shared by all workers on a filesystem support
 
     a26a726571756573745f6964782030303030303030303030303030303030303030303030303030303030303030306670726f6d70746474657374
     414e494d0101010000004a0000000000000000000000006ccd32583c150e1d7311acb7c2d3ad28425033fa07961a44e192c5be453605beed7a81187d7ad14b71d86914773c5087352ea691f5df0b551208845cfe6b292077c0aef4a62bc5775745
+
+## Browser request creation
+
+Choose プロンプトを暗号化, enter a positive prompt and optional negative prompt (up to 65535 UTF-8 bytes each), select the same private binary key as the CLI, and choose 暗号化して保存. The browser downloads request.anim with fresh random ID and nonce, using the pack defaults above. Use the run command above, then open the original request and response together in 復号して確認. Keep the key separate from these files. Switching modes clears input. Only the encrypted request is offered for download.
