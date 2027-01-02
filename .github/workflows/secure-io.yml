@@ -1,0 +1,31 @@
+name: Secure IO
+on:
+  pull_request:
+    paths: ['secure_io/**', '.github/workflows/secure-io.yml']
+  push:
+    branches: [main]
+    paths: ['secure_io/**', '.github/workflows/secure-io.yml']
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r secure_io/requirements.txt
+      - run: python -m unittest secure_io.test_io
+      - run: bash install.sh
+      - name: CPU image round trip
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          python -m secure_io keygen -o "$work/key"
+          echo '{"prompt":"green hills, blue sky"}' | python -m secure_io pack --key "$work/key" -o "$work/request"
+          python -m secure_io run --key "$work/key" -i "$work/request" -o "$work/response"
+          python -m secure_io decrypt --key "$work/key" -i "$work/response" | python -m secure_io decode -o "$work"
+          python -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.load(); assert im.size==(512,512)' "$work/images-0.png"
