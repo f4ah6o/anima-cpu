@@ -19,3 +19,10 @@ Definite CBOR, shortest integer and length encodings, text keys, finite binary64
 ## Trust boundary
 The viewer directory is the static Sites app. Select one or both .anim files and the same key locally. No application storage or upload. Trust the served code, host and browser. No guarantee of physical erasure, browser snapshots, swap or protection from VM admins. Sizes and timings are observable. Linux generation uses a private temporary directory in /dev/shm. Forced termination can leave files behind. Inspect and remove stale directories after crashes. Use a trusted installation and isolated worker. No authorization layer is added.
 Use one private --seen-dir per key shared by all workers on a filesystem supporting exclusive creation. Empty ID markers persist until manually removed, including after failed generation. Without it, or after deletion, replay is possible. Retry as a new request. Do not expose this experimental CLI as a network service.
+
+## Test only, never reuse this key or nonce
+
+32 zero key bytes, 12 zero nonce bytes. CBOR and complete request in hex
+
+    a26a726571756573745f6964782030303030303030303030303030303030303030303030303030303030303030306670726f6d70746474657374
+    414e494d0101010000004a0000000000000000000000006ccd32583c150e1d7311acb7c2d3ad28425033fa07961a44e192c5be453605beed7a81187d7ad14b71d86914773c5087352ea691f5df0b551208845cfe6b292077c0aef4a62bc5775745

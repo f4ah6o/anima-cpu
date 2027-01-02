@@ -18,6 +18,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r secure_io/requirements.txt
       - run: python -m unittest secure_io.test_io
+      - run: pip install playwright
       - run: bash install.sh
       - name: CPU image round trip
         run: |
@@ -29,3 +30,4 @@ jobs:
           python -m secure_io run --key "$work/key" -i "$work/request" -o "$work/response"
           python -m secure_io decrypt --key "$work/key" -i "$work/response" | python -m secure_io decode -o "$work"
           python -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.load(); assert im.size==(512,512)' "$work/images-0.png"
+          python secure_io/browser_check.py "$work"
