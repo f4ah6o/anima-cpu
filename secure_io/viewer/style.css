@@ -34,3 +34,12 @@ article img{width:100%;border-radius:8px}
 pre{font:inherit;white-space:pre-wrap;margin:.15rem 0 1rem}
 h3{font-size:.9rem;color:#586383}
 @media(max-width:640px){.inputs,#output{grid-template-columns:1fr;gap:1rem}label{padding:1rem 0}label svg{margin-bottom:.4rem;height:1.6rem}button{font-size:.9rem;gap:.25rem}#open{padding:.8rem}header div{height:60px}p{margin-bottom:1.2rem}.actions{margin-top:1rem;padding-top:1rem}.privacy{font-size:.8rem}}
+[hidden]{display:none!important}
+nav{display:flex;gap:.5rem;margin-bottom:1rem}
+nav button{background:transparent;padding:.6rem .9rem;font-size:.94rem}
+nav button[aria-pressed=true]{background:#e6e6ff;color:#4039c2}
+textarea{font:inherit;width:100%;border:1px solid #b3b9d2;border-radius:10px;padding:.75rem;margin-bottom:1rem;resize:vertical}
+#seal{background:#5046e5;color:white;padding:.85rem 1.1rem}
+#seal:disabled{opacity:.5;cursor:default}
+#composer:not([hidden])+.inputs{display:block}
+#composer:not([hidden])+.inputs label{padding:.9rem}

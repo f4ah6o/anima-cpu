@@ -7,7 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(sys.argv[1])
-(root / "duplicate").write_bytes((root / "request").read_bytes())
+
 server = ThreadingHTTPServer(("127.0.0.1", 0),
     partial(SimpleHTTPRequestHandler, directory="secure_io/viewer"))
 Thread(target=server.serve_forever, daemon=True).start()
@@ -33,10 +33,28 @@ with sync_playwright() as pw:
         page.locator("#key").set_input_files(root / "key")
         page.locator("#open").click()
 
+    if len(sys.argv)>2:
+        ctx.set_offline(True)
+        page.locator("#write").click()
+        page.locator("#positive").fill("green hills, blue sky")
+        page.locator("#negative").fill("文字, blur")
+        page.locator("#key").set_input_files(root / "key")
+        with page.expect_download() as download:
+            page.locator("#seal").click()
+        download.value.save_as(root / "request")
+        expect(page.locator("#positive")).to_have_value("")
+        expect(page.locator("#negative")).to_have_value("")
+        assert page.evaluate("writes===0 && !localStorage.length && !sessionStorage.length && !document.cookie")
+        assert not seen, seen
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
+    (root / "duplicate").write_bytes((root / "request").read_bytes())
     for offline in (False, True):
         ctx.set_offline(offline)
         show(["request","response"])
         expect(page.locator("#output")).to_contain_text("green hills, blue sky")
+        expect(page.locator("#output")).to_contain_text("文字, blur")
         expect(page.locator("#output img")).to_have_count(1)
         assert page.locator("#output img").evaluate("e=>e.naturalWidth") == 512
         page.locator("#reset").click()
