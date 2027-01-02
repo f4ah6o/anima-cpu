@@ -1,11 +1,11 @@
 # anima-cpu
 
-日本語 | [English](README.en.md)
+日本語 | [English](README.en.md) | [简体中文](README.zh.md)
 
-**バージョン: v1.3-gemini1**（`sepiablue-ai/anima-cpu` v1.3 ベース。[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
+**バージョン: v1.6-gemini1**（`sepiablue-ai/anima-cpu` v1.6 ベース。[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
 
 > **このフォーク（`f4ah6o/anima-cpu`）での追加対応:**
-> - **v1.3 高速エンジン標準搭載（`anima-lowmem-7`）:** 上流 v1.3 で `bin-lowmem/sd-cli` 自体に AVX-512 VNNI (+ BF16) 高速エンジンが標準統合されました。`--fast` オプションなしでも対応 CPU で自動的に高速化され、出力画像は v1.2 と **全画素一致** です（互換性のため `--fast` フラグおよび `$ANIMA_HOME/sd-cli` ランチャーは維持しています）。
+> - **v1.6 統合（`anima-lowmem-9`・WebUI・高速モード `--fast`・高画質モード・低メモリ改善）:** 上流 v1.4〜v1.6 の機能（WebUI、Steppe による `--fast` 高速モードと高画質モード、AVX-VNNI 高速化、省メモリ分割デコード・SnapRef 直接キャプチャ）を取り込み済みです（互換性のため `install.sh --fast` フラグ、`$ANIMA_HOME/sd-cli` ランチャー、`tools/build_fast.sh`、`.github/workflows/build-fast.yml` も維持しています）。
 > - **並列ダウンロード & 並列セットアップ高速化:** `sd-cli`・互換ランタイム・全モデルの取得と SHA256 検証を並列実行し、32MB 以上のモデルは HTTP Range 分割ダウンロード（既定 6 並列、`ANIMA_JOBS` で変更可、追加一時ディスク消費ゼロ）で高速化します。Gemini VM 実測で完全ゼロからの初期セットアップが **約 90秒 → 19.0秒（約 4.7倍高速化）**、2回目以降の検証は **0.02秒**、v1.2 → v1.3 の差分更新は **3.1秒** で完了します。
 > - **Debian 12 / GLIBC < 2.38 自動互換対応:** 公式プリビルド `sd-cli`（Ubuntu 24.04 向け）が GLIBC/GLIBCXX 不足で起動しない環境でも、`install.sh` が `sudo` なしで Ubuntu 24.04 互換ライブラリを `$ANIMA_HOME/u24-runtime` に並列取得・展開し、透過的 POSIX `#!/bin/sh` ラッパーを自動配置します。
 > - **空き容量フォールバック & `ANIMA_USER_AGENT` 対応:** `$HOME` の空き容量が少ない場合は自動で `/tmp/anima` へフォールバックし、`ANIMA_USER_AGENT` 環境変数で `curl` / `git` の User-Agent 指定に対応します。
@@ -36,6 +36,73 @@ GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima の�
 - sd-scripts形式・ComfyUI形式のキャラLoRAを sd.cpp 形式に変換して適用可能（`tools/convert_lora.py`、手順は SKILL.md）
 - **LoRAなしで、参照画像1枚からキャラを再現**（[SnapRef](https://github.com/ArcAnima/SnapRef) v3 を sd.cpp に移植。`-r 画像 --snapref snapref_v3.safetensors`）。同じ参照画像の2枚目からは、保存した解析結果を使うので短くなる（Muse 実測：v1.2 832×1216 二段階で 3分45秒 → 3分11秒、v1.1 512×512 混雑時で 3分15秒 → 2分38秒）
 - **絵を1画素も変えずに速く描く高速エンジン**（AVX-512 VNNI のある CPU 用。832×1216 の実測で、Muse は 23〜27%、Ryzen AI Max+ 395 は約50%の短縮。v1.3 から配布版の sd-cli に入っていて、設定はいらない。[下の説明](#高速エンジンavx-512)）
+- **大きい絵を速く描く高速モード**（`--fast`。Muse の 832×1216 で 37〜39% 短い。v1.5 から。[下の説明](#高速モード--fastv15-から)）
+- **大きい絵の線をきれいにする高画質モード**（時間は通常の約2倍。v1.6 から。[下の説明](#高画質モードv16-から)）
+- **ブラウザで描いて、見て、探せる WebUI**（パソコン向け。`webui.sh` で起動し、追加のインストールは不要。[下の説明](#webui)）
+
+## 高速モード（`--fast`、v1.5 から）
+
+832×1216 などの大きい絵を、通常の二段階生成より速く描く。半分の大きさで描き、[Steppe](https://huggingface.co/TensorForger/Steppe-Wan2.1)（20M、1ステップ）で2倍に拡大する。全身の絵のように顔が小さいときは、顔を自動で見つけて描き直す（大きいほうから2つまで）。
+
+```sh
+bin-lowmem/sd-cli （いつもの指定） -W 832 -H 1216 --fast -o outputs/fast.png
+```
+
+Muse の実測（2026-12-31、AMD EPYC 9D25、4ステップ、`-t 2`、seed 42、各1回）:
+
+| 条件（832×1216） | 通常（二段階） | 高速 | 短縮 |
+|---|---:|---:|---:|
+| t2i | 127.6秒 | **77.7秒** | -39% |
+| t2i・全身（小さい顔を1つ描き直し） | 114.5秒 | **92.1秒** | -20% |
+| キャラLoRA | 126.6秒 | **79.6秒** | -37% |
+| SnapRef | 154.7秒 | **95.8秒** | -38% |
+
+- **通常モードとは別の絵になる。** 仕上げの描き込みがないぶん、細部は通常モードのほうが出やすい。通常モードの絵は、これまでと変わらない。
+- 小さい顔の描き直しは、Muse で1つにつき約16秒かかる。`--no-face-fix` で切れる。
+- `-W` と `-H` には、仕上がりの大きさをそのまま指定する。`--hires` とは一緒に使えない。
+- 98万画素より小さい絵では、自動で通常モードになる。どちらで描いたかは、最後の行の `832x1216 fast` か `normal` で分かる。
+- 目の色をプロンプトに書かないと、茶色になりやすい。
+- 専有メモリの増え方は、Muse の実測で最大 46 MB。
+
+## 高画質モード（v1.6 から）
+
+832×1216 の絵の線を、通常の二段階生成よりきれいにする。時間は通常の約2倍かかる。半分の大きさで4ステップ描き、高速モードと同じ Steppe で2倍に拡大してから、仕上げを4ステップ描く（通常の仕上げは1ステップ）。
+
+エージェントには「高画質で描いて」と頼む。自分で実行するときは、モデルのあるフォルダ（`~/anima`）で次のように指定する。
+
+```sh
+bin-lowmem/sd-cli （いつもの指定） -W 416 -H 608 --steps 4 \
+  --hires --hires-width 832 --hires-height 1216 \
+  --hires-upscaler steppe-wan21 --hires-upscalers-dir . \
+  --hires-sigmas 0.8,0.6,0.4,0.2,0.0 -o outputs/hq.png
+```
+
+Muse の実測（AMD EPYC 9D25、`-t 2`、各1回。※ のほかは 2027-01-02）:
+
+| 条件（832×1216） | 通常（二段階） | 高画質 | 時間 |
+|---|---:|---:|---:|
+| t2i・1人、上半身 | 110.3秒 | 250.7秒 | 2.27倍 |
+| t2i・3人、全身 | 137.0秒 | 267.7秒 | 1.95倍 |
+| キャラLoRA | 126.6秒 ※ | 276.6秒 | 2.18倍 |
+| SnapRef（新しい参照画像） | 140.6秒 ※ | 305.6秒 | 2.17倍 |
+
+※ 通常の時間は別の日に測った。キャラLoRA は 2026-12-31 の v1.5、SnapRef は 2027-01-01 の v1.5.1 公開前のビルド。どちらも高画質と同じプロンプトとシードで、CPU も同じ種類。
+
+左が通常、右が高画質。左右で同じ場所を拡大したもので、差が見えやすい場所を選んでいる。通常側の版は、画像の下に書いてある（書いていないものは v1.5.1）。
+
+<img src="https://raw.githubusercontent.com/sepiablue-ai/anima-cpu/main/docs/images/muse_v16_high_quality_1_detective.jpg" width="720" alt="通常と高画質の比較（探偵）">
+
+<img src="https://raw.githubusercontent.com/sepiablue-ai/anima-cpu/main/docs/images/muse_v16_high_quality_2_character_lora.jpg" width="720" alt="通常と高画質の比較（キャラLoRA）">
+
+<img src="https://raw.githubusercontent.com/sepiablue-ai/anima-cpu/main/docs/images/muse_v16_high_quality_3_snapref.jpg" width="720" alt="通常と高画質の比較（SnapRef）">
+
+<img src="https://raw.githubusercontent.com/sepiablue-ai/anima-cpu/main/docs/images/muse_v16_high_quality_4_three_girls.jpg" width="720" alt="通常と高画質の比較（3人）">
+
+- 構図は通常モードとほぼ同じだが、色や小物など、絵の中身も少し変わる。
+- 手や腕の崩れがなくなるわけではない。
+- 専有メモリの最大は、Muse の実測で通常より 28〜33 MB 多い。
+- 最後の行の表示は、通常モードと同じ `832x1216 normal`。
+- WebUI からは、まだ使えない。
 
 ## v1.2 と v1.3 の比較（832×1216 二段階生成、Muse 実測、2026-12-29）
 
@@ -106,14 +173,14 @@ GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima の�
 
 ## インストール
 
-Linux x86_64 用。`curl` と `sha256sum`、zip 展開用に `unzip` か `python3` が必要。
+Linux x86_64 用。`curl` と `sha256sum`、zip 展開用に `unzip` か `python3` が必要。配布版の sd-cli は glibc 2.38 以降（Ubuntu 24.04、Debian 13 など）で動く（このフォークの `install.sh` では `u24-runtime` を自動展開するため Debian 12 / Ubuntu 22.04 でも動作する）。
 
 ```sh
 git clone --depth 1 https://github.com/f4ah6o/anima-cpu ~/anima-cpu
 bash ~/anima-cpu/install.sh
 ```
 
-- `~/anima/` に sd-cli（`bin-lowmem/`）とモデルを置く（保存先は環境変数 `ANIMA_HOME` で変更可）。合計約2GB。以前の `bin/`・`bin-snapref/`・`anima-q3.gguf` には触らない。
+- `~/anima/` に sd-cli（`bin-lowmem/`）とモデルを置く（保存先は環境変数 `ANIMA_HOME` で変更可）。合計約2.1GB。以前の `bin/`・`bin-snapref/`・`anima-q3.gguf` には触らない。
 - リポジトリの `assets/` にファイルがあれば、ダウンロードせずにそれを使う（SHA256 は同じように照合する）。
 - 全ファイルの SHA256 を照合する。何度実行してもよく、揃っているものは取り直さず、途中で切れたダウンロードは続きから取る。
 - sd-cli は `libgomp.so.1` を使う。無い環境では install.sh が止まるので、`sudo apt install libgomp1` などで入れる。
@@ -128,14 +195,14 @@ git -C ~/anima-cpu pull
 bash ~/anima-cpu/install.sh
 ```
 
-- 新しくなったものだけを取り直す。v1.2 から v1.3 では sd-cli（約36MB）だけで、モデル・LoRA・描いた絵はそのまま残る。
+- 新しくなったものだけを取り直す。v1.2 から v1.3 では sd-cli（約36MB）だけで、モデル・LoRA・描いた絵はそのまま残る。v1.4 から v1.5 では、sd-cli（約39MB）と、高速モード用の拡大モデル（39MB）だけ。v1.5 から v1.5.1 では、sd-cli（約39MB）だけ。v1.5.1 から v1.6 では、取り直すものはない。
 - エージェントのスキルとして使う場合は、描く前に毎回この2つを実行する手順になっているので、自動で更新される。
 
 ### install.sh がすること
 
 実行する前に中身を確認できるよう、動作をまとめておきます。
 
-- **ダウンロード先（5か所）:** sd.cpp の fork のリリース（sd-cli の zip）、Hugging Face の3リポジトリ（Q4 モデル、テキストエンコーダ、VAE）、GitHub の madebyollin/taehv（軽量VAE）。`--snapref` のときは Hugging Face の SnapRef v3 も。詳細は下の「構成」の表。
+- **ダウンロード先（6か所）:** sd.cpp の fork のリリース（sd-cli の zip）、Hugging Face の4リポジトリ（Q4 モデル、テキストエンコーダ、VAE、高速モード用の拡大モデル）、GitHub の madebyollin/taehv（軽量VAE）。`--snapref` のときは Hugging Face の SnapRef v3 も。詳細は下の「構成」の表。
 - **確認:** どのファイルも、置く前に install.sh に書かれた SHA256 と照合し、一致しなければ置かない。
 - **書き込み先:** `~/anima/`（`ANIMA_HOME` で変更可）だけ。sudo は使わない。
 - **実行するもの:** 展開した sd-cli を `--version` で1回起動して、動くことを確かめる。
@@ -146,7 +213,7 @@ bash ~/anima-cpu/install.sh
 
 ## 高速エンジン（AVX-512）
 
-[robustonian さん](https://github.com/robustonian)作（[PR #2](https://github.com/sepiablue-ai/anima-cpu/pull/2））。v1.3 から配布版の sd-cli に入っていて、対応する CPU では自動で使われる。
+[robustonian さん](https://github.com/robustonian)作（[PR #2](https://github.com/sepiablue-ai/anima-cpu/pull/2)）。v1.3 から配布版の sd-cli に入っていて、対応する CPU では自動で使われる。
 
 AVX-512 VNNI のある CPU（AMD Zen 4 / Zen 5、Intel Ice Lake や Cascade Lake 以降のサーバー用など）で、描画と画像への変換を速くする。描く絵は v1.2 と **1画素も変わらない**。対応していない CPU では元の計算のまま動き、絵も同じ。どれだけ速くなるかは、CPU と混み具合で変わる。
 
@@ -170,6 +237,24 @@ Ryzen での専有メモリの最大は、512×512 で 219 → 172 MB、832×121
 - **切るとき:** `SD_FAST_BLOCK=0`・`SD_FAST_CONV=0`・`SD_FAST_MATMUL=0` で、それぞれを元の計算に戻せる（絵は同じ）。
 - **確かめたこと:** 大きさ・ステップ数・CFG・LoRA・下絵・SnapRef などを変えた55通りで、すべての画素が一致。GCC 11〜15 と、仮想マシンで切り替えた4種類の CPU（Zen 4、Cooper Lake、Ice Lake、Cascade Lake）でも一致。Muse でも同じ絵になった。AVX-512 のない Core i3-12100F でも、公開版の Q4_K_M で v1.2 と全画素一致。AMX のある Xeon（Sapphire Rapids）でも一致。ここに挙げたもののほかの実機では、まだ試していない。仕組みと計測の詳細は [docs/benchmarks.md](docs/benchmarks.md#the-fast-engine-2026-12-29)（英語）。
 
+## WebUI
+
+<img src="https://raw.githubusercontent.com/sepiablue-ai/anima-cpu/main/docs/images/webui.jpg" width="720" alt="WebUI の画面">
+
+```sh
+bash ~/anima-cpu/webui.sh
+```
+
+ブラウザで `http://127.0.0.1:7860/` が開く。Python の標準ライブラリだけで動くので、`install.sh` のあとに入れるものはない。パソコンで使うためのもので、Muse の VM では、起動することだけを確かめた。
+
+- 日本語で打つと英語のタグが出る入力欄、途中経過の表示、待ち列、LoRA・参照画像・下絵・部分修正・高精細化・比較表
+- 描いた絵の検索・絞り込み・比較（`sd-cli` や ComfyUI で描いた絵も）。1万枚でも検索は数ミリ秒
+- CPU・メモリ・温度の表示（見ている間だけ測る）
+- 使わない間はモデルを手放し、メモリを空ける
+- 起動したパソコンからしか開けない。`--lan` を付けたときだけ、同じネットワークの PC やスマホからも、起動時に表示される鍵付きの URL で開ける
+
+使い方と実測は [docs/webui.md](docs/webui.md)。
+
 ## Muse で使うときの注意
 
 - **インストール中と生成中は、Muse のチャットの返事が遅くなる。** Muse の VM は共有CPU（実効1.5コア相当）で、エージェント自身も同じ VM の CPU とメモリを使うため。インストールは数分、生成は1枚あたり約1分半〜3分半（混んでいるときや設定・ホストCPUによってはさらにかかる）なので、その間はチャットの応答が重くなることを見込んでおく。
@@ -186,6 +271,7 @@ Ryzen での専有メモリの最大は、512×512 で 219 → 172 MB、832×121
 | `vae.safetensors` | qwen_image_vae（243MB） | Comfy-Org/Qwen-Image |
 | `taew.safetensors` | TAEHV taew2_1（22MB、軽量VAE。フルVAE 179秒 → 初期27秒、v1.2 では512×512で約4秒・832×1216で約14秒） | madebyollin/taehv（GitHub） |
 | `snapref_v3.safetensors` | SnapRef v3 アダプタ（764MB、`--snapref` のときだけ） | 0ppxnhximxr/snapref-v3 |
+| `steppe-wan21.safetensors` | Steppe Wan2.1 20M（39MB、高速モードと高画質モード用の拡大モデル） | TensorForger/Steppe-Wan2.1 |
 | `bin-lowmem/` | stable-diffusion.cpp `master-1239-786ac39` に SnapRef、低メモリ化、高速エンジンを加えた Linux x86_64 CPU版（下記） | sepiablue-ai/stable-diffusion.cpp（fork） |
 
 ### bin-lowmem/ の sd-cli について
@@ -194,11 +280,17 @@ SnapRef を移植した [sepiablue-ai/stable-diffusion.cpp](https://github.com/s
 
 v1.3 では、さらに高速エンジンの [patches/fast_engine.patch](https://github.com/sepiablue-ai/anima-cpu/blob/v1.3/patches/fast_engine.patch) と [patches/fast_ggml.patch](https://github.com/sepiablue-ai/anima-cpu/blob/v1.3/patches/fast_ggml.patch)（`ggml` フォルダで、ほかの2つの後に当てる）を加えた。行列の掛け算、自己注意・クロス注意・フィードフォワード（LoRA と SnapRef を含む）、畳み込みを、それぞれまとめて1つの計算として行い、途中の値をメモリに書き出さない。足し算と丸めの順序は元の計算をそのまま写しているので、結果は変わらない。sd.cpp 側のパッチを当てたソースは、fork のブランチ [anima-lowmem](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem) にある。
 
+v1.5 では、高速モードと顔の描き直し、AVX-VNNI のある CPU 用の [patches/avx_vnni_ggml.patch](patches/avx_vnni_ggml.patch)（`ggml` フォルダで、`fast_ggml.patch` の後に当てる）を加えた。sd.cpp 側のソースは、fork のブランチ [anima-lowmem-8](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem-8) にある。
+
+v1.5.1 では、空きメモリが少ないときの動きを変えた（[変更履歴](#v1512027-01-01)）。sd.cpp 側のソースは、fork のブランチ [anima-lowmem-9](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem-9) にある。`ggml` に当てるパッチは v1.5 と同じ。新しい参照画像を読むときの省メモリは、`SD_SNAPREF_DIRECT_CAPTURE=0` で切れる。
+
+v1.6 の sd-cli は、v1.5.1 と同じ（`anima-lowmem-9`）。高画質モードは、いまある機能の組み合わせで描く。
+
 ## ライセンス
 
 このリポジトリのファイル（スクリプトとドキュメント）は [MIT License](LICENSE)。適用されるのはこのリポジトリ内のファイルだけで、install.sh がダウンロードするモデルと stable-diffusion.cpp には、それぞれの配布元のライセンスが適用される。
 
-`bin-lowmem/` の sd-cli は stable-diffusion.cpp（MIT License）の fork で、SnapRef のコード（Apache-2.0）を移植した部分を含む。ライセンス表記は fork と zip に同梱。SnapRef v3 のアダプタは Anima と同じ CircleStone Labs Non-Commercial License。
+`bin-lowmem/` の sd-cli は stable-diffusion.cpp（MIT License）の fork で、SnapRef のコード（Apache-2.0）を移植した部分を含む。ライセンス表記は fork と zip に同梱。SnapRef v3 のアダプタは Anima と同じ CircleStone Labs Non-Commercial License。高速モードで使う Steppe と、zip に入っている顔検出のモデル（[light-anime-face-detector](https://github.com/cheese-roll/light-anime-face-detector) を変換したもの）は MIT License。
 
 `anima-q4.gguf` は Anima Turbo v1.1 を第三者が量子化した改変版で、公式の製品ではない。
 
@@ -208,15 +300,48 @@ Animaは CircleStone Labs Non-Commercial License。モデルと派生物（LoRA�
 
 - **Muse の VM（2026-12-27、v1.2、公開版の Q4_K_M）:** 新規導入（`install.sh --snapref`）、512×512（1分16秒、専有メモリ最大 205 MiB）、832×1216 二段階生成（t2i 2分09秒〜2分19秒・専有メモリ最大 477 MiB、キャラLoRA 3分05秒、SnapRef キャッシュあり 3分11秒）を AMD EPYC 9D25（`zen4`）で確認済み。Intel Xeon Platinum 8321HC（`cooperlake`）ホストでも二段階生成・キャラLoRA・SnapRef の完走を確認済み。
 - **Muse の VM（2026-12-29、v1.3、AMD EPYC 9D25 / `zen4`）:** 832×1216 二段階生成の t2i・キャラLoRA・SnapRef（新しい参照画像）で、v1.2 と全画素一致、時間は 23〜27% 短縮を確認済み。
+- **Muse の VM（2026-12-31、v1.5 の公開前のビルド）:** 832×1216 の t2i・キャラLoRA・SnapRef を、通常モードと高速モードで確認済み。通常モードの絵は v1.4 と全画素一致。
+- **Muse の VM（2027-01-01、v1.5.1 の公開前のビルド、AMD EPYC 9D25）:** 832×1216 の通常・高速・SnapRef（新しい参照画像）を、v1.5 と同じ条件で10組描いて比べた。9組は全画素一致。変換を2回に分けた1組は、色の差が最大 1/255。
 - **WSL2（Ubuntu 24.04、v1.2）:** 512×512、832×1216 二段階生成、キャラLoRA、SnapRef、オフライン導入を Anima base の Q4 で確認済み。
 - **WSL2（Ubuntu 24.04、Core i3-12100F、AVX-512 なし、v1.3）:** 空のフォルダへの新規導入と、v1.2 からの更新、公開版の Q4_K_M で v1.2 と全画素一致（512×512、832×1216 二段階生成、キャラLoRA、SnapRef）を確認済み。
-- **AMD Ryzen AI Max+ 395（Ubuntu 24.04、2026-12-29）:** 高速エンジンを robustonian さんが確認済み。
+- **WSL2（Ubuntu 24.04、Core i3-12100F、WebUI、2026-12-30）:** Windows のブラウザから開いて描き、`sd-cli` と全画素一致（512×512、832×1216 二段階生成、キャラLoRA、SnapRef）を確認済み。
+- **AMD Ryzen AI Max+ 395（Ubuntu 24.04、2026-12-29）:** 高速エンジンと、v1.3 での WebUI を robustonian さんが確認済み。
 
 ## 変更履歴
 
+### v1.6（2027-01-02）
+
+- 832×1216 の絵の線をきれいにする高画質モードを追加。時間は通常の約2倍（Muse の実測で 110 → 251秒、137 → 268秒。各1回）。エージェントに「高画質で描いて」と頼むと使える（[くわしく](#高画質モードv16-から)）
+- sd-cli とモデルは v1.5.1 のまま。通常モードと高速モードの絵は変わらない
+
+### v1.5.1（2027-01-01）
+
+空きメモリが少ないときに、最後まで描けることが増えた。絵の描き方は v1.5 と同じ。
+
+- 空きメモリが足りないときは、絵に変換する計算を自動で上下2回に分ける。832×1216 の高速モードで、専有メモリの最大が 509 → 329 MB（Muse、各1回）。分けた絵は、色がごくわずかに変わることがある（確かめた範囲で最大 3/255。小さい顔を描き直した絵では、顔のまわりの差がもっと大きくなることがある）。[koxn-dev さん](https://github.com/koxn-dev)の調査と提案から（[Issue #8](https://github.com/sepiablue-ai/anima-cpu/issues/8)）
+- SnapRef で、新しい参照画像を使う1枚目のメモリを減らした。専有メモリの最大が 884 → 573 MB（Muse、832×1216、各1回）。絵は変わらない。[aldier-g さん](https://github.com/aldier-g)の貢献（[PR #6](https://github.com/sepiablue-ai/anima-cpu/pull/6)）
+- 計算の準備で、実際には使わない分まで数えて「メモリ不足」で止まることがあったのを、警告だけにして続けるようにした
+- 空きがとても少ないと、まだ途中で止まることがある。とくに、高速モードで小さい顔を描き直すときと、SnapRef で参照画像を読み込むとき。止まったら、少し時間をおいてから、もう一度描く。PCで使っている場合は、ほかの重い処理を閉じると空きが増える
+
+### v1.5（2026-12-31）
+
+- 大きい絵を速く描く高速モードを追加（`--fast`、WebUI では「高速」）。Muse の 832×1216 の実測で、通常より 37〜39% 短い。小さい顔を1つ描き直した絵では 20%（[くわしく](#高速モード--fastv15-から)）
+- AVX-512 がなく AVX-VNNI のある CPU（Intel の第12世代 Core など）で、絵を1画素も変えずに速く描く。Core i3-12100F の 832×1216 で 90.3 → 59.0 秒
+- `--mmap` を付けなくても、少ないメモリで動く（切るときは `--no-mmap`）
+- 保存のログに、絵の大きさと、通常と高速のどちらで描いたかを表示
+- 通常モードの絵は v1.4 と同じ
+
+### v1.4（2026-12-30）
+
+WebUI は、[robustonian さん](https://github.com/robustonian)の貢献（[PR #3](https://github.com/sepiablue-ai/anima-cpu/pull/3)）。
+
+- ブラウザで描いて、見て、探せる WebUI を追加（`webui.sh`、[docs/webui.md](docs/webui.md)）。使わなければ、これまでと同じように動く
+- sd-cli とモデルは v1.3 と同じ
+- WebUI と説明書が簡体字中国語に対応（[zhuanqianfish さん](https://github.com/zhuanqianfish)、[PR #4](https://github.com/sepiablue-ai/anima-cpu/pull/4)）
+
 ### v1.3（2026-12-29）
 
-高速エンジンと LoRA 変換の改良は、[robustonian さん](https://github.com/robustonian)の貢献（[PR #2](https://github.com/sepiablue-ai/anima-cpu/pull/2））。
+高速エンジンと LoRA 変換の改良は、[robustonian さん](https://github.com/robustonian)の貢献（[PR #2](https://github.com/sepiablue-ai/anima-cpu/pull/2)）。
 
 - 配布版の sd-cli に高速エンジンを追加。AVX-512 VNNI のある CPU で、絵を1画素も変えずに速く描く（832×1216 の実測で、Muse は 23〜27%、Ryzen AI Max+ 395 は約50%の短縮）
 - `tools/convert_lora.py` が ComfyUI 形式の LoRA にも対応。`--auto` を付けると、必要なときだけ変換し、2回目からは変換済みのファイルを自動で見つけて使う。変換のメモリを削減（132 MB の LoRA で 142 → 17 MB）

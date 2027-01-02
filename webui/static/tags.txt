@@ -1,0 +1,673 @@
+# 人物
+1girl|女の子1人,おんなのこ,少女,女性
+1boy|男の子1人,おとこのこ,少年,男性
+solo|ひとりだけ,ソロ,単独
+2girls|女の子2人,ふたり
+2boys|男の子2人
+1girl, 1boy|男女2人,カップル
+multiple girls|女の子たくさん,大勢,グループ
+no humans|人物なし,ひとなし,風景だけ
+chibi|ちびキャラ,デフォルメ
+animal ears|けもみみ,獣耳
+cat ears|猫耳,ねこみみ
+cat tail|猫のしっぽ,尻尾
+fox ears|狐耳,きつねみみ
+fox tail|狐のしっぽ
+rabbit ears|うさ耳,うさみみ
+wolf ears|狼耳,おおかみみみ
+dog ears|犬耳,いぬみみ
+elf|エルフ
+pointy ears|尖った耳,とがったみみ
+horns|角,つの
+halo|天使の輪,ヘイロー,光輪
+angel wings|天使の羽,つばさ,翼
+demon girl|悪魔っ娘,あくま
+dragon girl|ドラゴン娘,竜
+vampire|吸血鬼,ヴァンパイア
+witch|魔女,まじょ
+miko|巫女,みこ
+maid|メイド
+knight|騎士,きし
+ninja|忍者,くノ一,にんじゃ
+samurai|侍,さむらい
+princess|お姫様,ひめ,プリンセス
+idol|アイドル
+robot|ロボット
+android|アンドロイド,人造人間
+mermaid|人魚,にんぎょ
+fairy|妖精,ようせい
+magical girl|魔法少女,まほうしょうじょ
+nurse|ナース,看護師
+chef|料理人,シェフ
+detective|探偵,たんてい
+pilot|パイロット
+astronaut|宇宙飛行士
+musician|音楽家
+scientist|科学者,博士
+dark skin|褐色肌,かっしょく
+pale skin|色白,いろじろ
+freckles|そばかす
+tall female|背の高い女性
+petite|小柄,こがら
+muscular|筋肉質,きんにく
+beard|ひげ,髭
+# 髪型
+long hair|ロングヘア,長い髪,ながいかみ
+very long hair|とても長い髪,超ロング
+short hair|ショートヘア,短い髪,みじかいかみ
+medium hair|ミディアムヘア,肩までの髪
+bob cut|ボブカット,おかっぱ
+ponytail|ポニーテール
+high ponytail|高めのポニーテール
+side ponytail|サイドテール,サイドポニー
+twintails|ツインテール
+low twintails|低めのツインテール,おさげ
+twin braids|三つ編みおさげ,ふたつみつあみ
+braid|三つ編み,みつあみ
+single braid|一本三つ編み
+french braid|編み込み,あみこみ
+hair bun|お団子,おだんご
+double bun|ツインお団子
+half updo|ハーフアップ
+updo|まとめ髪,アップ
+bangs|前髪,まえがみ
+blunt bangs|ぱっつん前髪
+swept bangs|流し前髪
+hair between eyes|目にかかる前髪
+hair over one eye|片目隠れ,めかくれ
+sidelocks|もみあげ,横髪
+ahoge|アホ毛,あほげ
+wavy hair|ウェーブヘア,ゆるふわ
+curly hair|巻き毛,カール
+drill hair|縦ロール,ドリル
+straight hair|ストレートヘア,直毛
+messy hair|ぼさぼさ髪,寝癖
+hair flaps|はねた髪
+floating hair|なびく髪,風になびく
+hime cut|姫カット
+wolf cut|ウルフカット
+undercut|刈り上げ
+hair ornament|髪飾り,かみかざり
+hairclip|ヘアピン,ヘアクリップ
+hairband|カチューシャ
+hair ribbon|髪リボン
+hair bow|髪の蝶結び
+hair flower|髪に花,花飾り
+scrunchie|シュシュ
+# 髪の色
+black hair|黒髪,くろかみ
+brown hair|茶髪,ちゃぱつ
+light brown hair|明るい茶髪
+blonde hair|金髪,きんぱつ,ブロンド
+silver hair|銀髪,ぎんぱつ
+white hair|白髪,しろかみ
+grey hair|灰色の髪,グレー
+red hair|赤髪,あかがみ
+orange hair|オレンジ髪
+pink hair|ピンク髪,ももいろ
+purple hair|紫髪,むらさき
+blue hair|青髪,あおがみ
+light blue hair|水色の髪,みずいろ
+aqua hair|アクア色の髪
+green hair|緑髪,みどりがみ
+gradient hair|グラデーション髪
+multicolored hair|多色の髪,メッシュ
+two-tone hair|ツートンカラーの髪
+streaked hair|メッシュ入りの髪
+colored inner hair|インナーカラー
+# 目
+blue eyes|青い目,碧眼,あおいめ
+light blue eyes|水色の目
+red eyes|赤い目,あかいめ
+green eyes|緑の目,みどりのめ
+brown eyes|茶色の目
+yellow eyes|黄色い目,金色の目
+golden eyes|金の瞳,きんいろのめ
+purple eyes|紫の目
+pink eyes|ピンクの目
+orange eyes|オレンジの目
+black eyes|黒い目
+grey eyes|灰色の目
+heterochromia|オッドアイ
+glowing eyes|光る目
+sparkling eyes|きらきらした目
+heart-shaped pupils|ハートの目
+slit pupils|縦長の瞳
+star-shaped pupils|星の目
+long eyelashes|長いまつげ
+tsurime|つり目
+tareme|たれ目
+eyeshadow|アイシャドウ
+# 表情
+smile|笑顔,えがお,微笑み
+light smile|かすかな笑み,ほほえみ
+grin|にっこり,ニヤリ,歯を見せて笑う
+laughing|大笑い,笑う
+open mouth|口を開ける,くちをあける
+closed mouth|口を閉じる
+:d|満面の笑み
+smirk|不敵な笑み,ドヤ顔
+blush|頬を染める,赤面,てれる
+embarrassed|恥ずかしがる,はずかしい
+shy|内気,もじもじ
+surprised|驚き,おどろき,びっくり
+angry|怒り,おこる
+pout|ふくれっ面,すねる
+sad|悲しい,かなしい
+crying|泣く,なく
+tears|涙,なみだ
+teardrop|涙のしずく
+serious|真剣,しんけん
+expressionless|無表情,むひょうじょう
+sleepy|眠そう,ねむい
+closed eyes|目を閉じる,めをとじる
+one eye closed|ウインク,片目を閉じる
+half-closed eyes|半目,伏し目,ジト目
+jitome|ジト目,じとめ
+tongue out|舌を出す,べー
+fang|八重歯,牙
+sweatdrop|汗,あせ
+scared|怯える,こわがる
+determined|決意の表情
+gentle smile|優しい笑み,やさしい
+bored|退屈そう,たいくつ
+nervous|緊張,きんちょう
+relaxed|くつろいだ表情,リラックス
+# 構図
+portrait|顔アップ,ポートレート
+close-up|アップ,接写
+upper body|上半身,バストアップ
+cowboy shot|膝上まで,ひざうえ
+full body|全身,ぜんしん
+lower body|下半身
+wide shot|引きの構図,遠景
+very wide shot|とても遠景,ロングショット
+from above|上から,俯瞰,ふかん
+from below|下から,あおり
+from side|横から,よこから
+from behind|後ろから,うしろから,背中
+dutch angle|斜めの構図,ダッチアングル
+dynamic angle|ダイナミックな構図,迫力
+pov|主観視点,一人称
+profile|横顔,よこがお
+looking at viewer|こちらを見る,カメラ目線
+looking away|目をそらす
+looking back|振り返る,ふりかえる
+looking up|見上げる,みあげる
+looking down|見下ろす,うつむく
+looking to the side|横を見る
+looking afar|遠くを見る
+facing viewer|正面,しょうめん
+foreshortening|遠近を強調,パース
+fisheye|魚眼,ぎょがん
+depth of field|背景ぼかし,被写界深度,ぼけ
+blurry background|ぼけた背景
+bokeh|玉ぼけ,ボケ
+symmetry|左右対称,シンメトリー
+silhouette|シルエット,影絵
+reflection|反射,映り込み
+scenery|風景,ふうけい,景色
+landscape|景観,けしき
+centered|中央に配置
+# ポーズ
+standing|立つ,たつ,立ち姿
+sitting|座る,すわる
+kneeling|ひざまずく,膝立ち
+crouching|しゃがむ
+squatting|しゃがみこむ
+lying|寝転ぶ,ねころぶ
+on back|仰向け,あおむけ
+on stomach|うつ伏せ,うつぶせ
+walking|歩く,あるく
+running|走る,はしる
+jumping|ジャンプ,跳ぶ,とぶ
+flying|飛ぶ,空を飛ぶ
+floating|浮かぶ,うかぶ
+dancing|踊る,おどる,ダンス
+singing|歌う,うたう
+sleeping|眠る,ねむる,寝る
+stretching|伸びをする,のび
+leaning forward|前かがみ,まえかがみ
+leaning back|後ろにもたれる
+arms up|両手を上げる,ばんざい
+arm up|片手を上げる
+arms behind back|手を後ろに組む
+arms behind head|頭の後ろで手を組む
+crossed arms|腕組み,うでぐみ
+hands on own hips|腰に手を当てる
+hand on own hip|片手を腰に
+hand on own chest|胸に手を当てる
+hand on own face|顔に手を添える
+hands on own cheeks|頬に両手
+chin rest|頬杖,ほおづえ
+waving|手を振る,てをふる
+peace sign|ピースサイン,Vサイン
+v|ピース,ブイ
+thumbs up|親指を立てる,いいね
+pointing at viewer|こちらを指さす
+reaching towards viewer|こちらに手を伸ばす
+outstretched arms|腕を広げる
+heart hands|手でハート
+finger to mouth|しーっ,指を口に
+adjusting hair|髪をかきあげる
+hair tucking|髪を耳にかける
+own hands together|両手を合わせる
+praying|祈る,いのる
+holding|何かを持つ,もつ
+hugging own legs|膝を抱える,体育座り
+hug|抱きしめる,ハグ
+holding hands|手をつなぐ
+carrying|抱える,運ぶ
+reading|読書,本を読む
+writing|書く,文字を書く
+drawing|絵を描く,えをかく
+eating|食べる,たべる
+drinking|飲む,のむ
+cooking|料理する,りょうり
+playing games|ゲームをする
+playing guitar|ギターを弾く
+playing piano|ピアノを弾く
+playing violin|バイオリンを弾く
+taking photo|写真を撮る
+selfie|自撮り,じどり
+fighting stance|戦う構え,構える
+wariza|女の子座り,ぺたん座り
+seiza|正座,せいざ
+crossed legs|脚を組む
+contrapposto|体重を片足にかける
+# 服装
+school uniform|制服,せいふく,学生服
+serafuku|セーラー服
+blazer|ブレザー
+sailor collar|セーラー襟
+gym uniform|体操服
+suit|スーツ
+business suit|ビジネススーツ
+shirt|シャツ
+white shirt|白シャツ
+t-shirt|Tシャツ
+blouse|ブラウス
+off-shoulder shirt|オフショルダー
+sweater|セーター
+turtleneck|タートルネック
+cardigan|カーディガン
+hoodie|パーカー,フーディ
+jacket|ジャケット
+leather jacket|革ジャン
+coat|コート
+trench coat|トレンチコート
+down jacket|ダウンジャケット
+vest|ベスト
+dress|ドレス,ワンピース
+white dress|白いワンピース
+black dress|黒いドレス
+sundress|サマードレス,夏のワンピース
+evening gown|イブニングドレス
+wedding dress|ウェディングドレス
+frilled dress|フリルのドレス
+gothic lolita|ゴスロリ
+lolita fashion|ロリータファッション
+skirt|スカート
+pleated skirt|プリーツスカート
+long skirt|ロングスカート
+miniskirt|ミニスカート
+high-waist skirt|ハイウエストスカート
+pants|ズボン,パンツ
+jeans|ジーンズ
+shorts|ショートパンツ,短パン
+overalls|オーバーオール
+jumpsuit|つなぎ,ジャンプスーツ
+kimono|着物,きもの,和服
+yukata|浴衣,ゆかた
+furisode|振袖,ふりそで
+hakama|袴,はかま
+haori|羽織,はおり
+obi|帯,おび
+chinese clothes|中華服,チャイナ
+china dress|チャイナドレス
+hanfu|漢服
+armor|鎧,よろい
+cape|マント
+cloak|外套,クローク
+robe|ローブ
+maid headdress|メイドカチューシャ
+maid apron|メイドエプロン
+apron|エプロン
+pajamas|パジャマ
+swimsuit|水着,みずぎ
+lab coat|白衣,はくい
+military uniform|軍服,ぐんぷく
+idol clothes|アイドル衣装
+casual|私服,普段着
+streetwear|ストリートファッション
+cyberpunk|サイバーパンク
+techwear|テックウェア
+frills|フリル
+lace|レース
+ribbon|リボン
+bow|蝶結び,ちょうむすび
+bowtie|蝶ネクタイ
+necktie|ネクタイ
+scarf|マフラー,スカーフ
+gloves|手袋,てぶくろ
+fingerless gloves|指なし手袋
+elbow gloves|長手袋
+thighhighs|ニーハイ,サイハイ
+black thighhighs|黒ニーハイ
+kneehighs|ハイソックス
+socks|靴下,くつした
+pantyhose|タイツ,ストッキング
+boots|ブーツ
+high heels|ハイヒール
+sneakers|スニーカー
+loafers|ローファー
+sandals|サンダル
+geta|下駄,げた
+barefoot|裸足,はだし
+long sleeves|長袖,ながそで
+short sleeves|半袖,はんそで
+sleeveless|ノースリーブ,袖なし
+wide sleeves|広い袖
+sleeves past wrists|萌え袖
+bare shoulders|肩出し
+plaid|チェック柄
+striped|ストライプ,縞模様
+polka dot|水玉模様
+floral print|花柄,はながら
+# 小物
+glasses|眼鏡,めがね
+round eyewear|丸眼鏡
+sunglasses|サングラス
+hat|帽子,ぼうし
+straw hat|麦わら帽子
+witch hat|魔女の帽子
+beret|ベレー帽
+baseball cap|野球帽,キャップ
+beanie|ニット帽
+hood up|フードをかぶる
+crown|王冠,おうかん
+tiara|ティアラ
+earrings|イヤリング,ピアス
+necklace|ネックレス
+choker|チョーカー
+bracelet|ブレスレット
+ring|指輪,ゆびわ
+headphones|ヘッドホン
+headphones around neck|首にヘッドホン
+eyepatch|眼帯,がんたい
+mask|マスク,仮面
+mouth mask|口元マスク
+umbrella|傘,かさ
+oil-paper umbrella|和傘,わがさ
+bag|かばん,バッグ
+backpack|リュック
+book|本,ほん
+open book|開いた本
+pen|ペン
+paintbrush|絵筆
+smartphone|スマートフォン,スマホ
+camera|カメラ
+laptop|ノートパソコン
+microphone|マイク
+guitar|ギター
+electric guitar|エレキギター
+violin|バイオリン
+piano|ピアノ
+sword|剣,けん
+katana|刀,かたな
+staff|杖,つえ
+wand|魔法のステッキ
+bow (weapon)|弓,ゆみ
+shield|盾,たて
+lantern|ランタン
+paper lantern|提灯,ちょうちん
+candle|ろうそく
+balloon|風船,ふうせん
+bouquet|花束,はなたば
+flower|花,はな
+rose|バラ,薔薇
+sunflower|ひまわり
+hydrangea|あじさい,紫陽花
+lily (flower)|百合の花
+spider lily|彼岸花,ひがんばな
+wind chime|風鈴,ふうりん
+folding fan|扇子,せんす
+stuffed animal|ぬいぐるみ
+teddy bear|テディベア
+gift box|プレゼント,贈り物
+cup|カップ
+mug|マグカップ
+coffee cup|コーヒーカップ
+teacup|ティーカップ
+bicycle|自転車,じてんしゃ
+motorcycle|バイク
+car|車,くるま
+train|電車,でんしゃ
+# 場所
+indoors|室内,しつない
+outdoors|屋外,おくがい
+simple background|シンプルな背景
+white background|白背景
+grey background|灰色の背景
+black background|黒背景
+gradient background|グラデーション背景
+classroom|教室,きょうしつ
+school|学校,がっこう
+library|図書館,としょかん
+bedroom|寝室,部屋
+living room|リビング,居間
+kitchen|キッチン,台所
+bathroom|浴室,洗面所
+window|窓,まど
+balcony|ベランダ,バルコニー
+cafe|カフェ,喫茶店
+restaurant|レストラン
+bar (place)|バー,酒場
+shop|お店,店
+convenience store|コンビニ
+bookstore|本屋,書店
+arcade|ゲームセンター
+office|オフィス,会社
+train station|駅,えき
+train interior|電車の中,車内
+street|通り,道,みち
+alley|路地,ろじ
+city|街,都市,まち
+cityscape|街並み,都市風景
+night city|夜の街
+rooftop|屋上,おくじょう
+park|公園,こうえん
+bench|ベンチ
+garden|庭園,にわ
+flower field|花畑,はなばたけ
+field|野原,草原
+grass|草,芝生
+forest|森,もり
+mountain|山,やま
+river|川,かわ
+lake|湖,みずうみ
+waterfall|滝,たき
+beach|砂浜,ビーチ,海辺
+ocean|海,うみ
+underwater|水中,すいちゅう
+island|島,しま
+cave|洞窟,どうくつ
+desert|砂漠,さばく
+snow field|雪原
+ruins|遺跡,廃墟,はいきょ
+castle|城,しろ
+church|教会,きょうかい
+shrine|神社,じんじゃ
+torii|鳥居,とりい
+temple|お寺,寺院
+japanese architecture|日本家屋,和風建築
+tatami|畳,たたみ
+engawa|縁側,えんがわ
+hot spring|温泉,おんせん
+festival|お祭り,夏祭り
+food stand|屋台,やたい
+stage|ステージ,舞台
+concert|コンサート,ライブ
+aquarium|水族館,すいぞくかん
+amusement park|遊園地
+ferris wheel|観覧車,かんらんしゃ
+bridge|橋,はし
+stairs|階段,かいだん
+harbor|港,みなと
+lighthouse|灯台,とうだい
+space|宇宙,うちゅう
+spaceship|宇宙船
+fantasy|ファンタジー,幻想
+steampunk|スチームパンク
+post-apocalypse|終末世界
+# 光・天気
+day|昼,ひる,日中
+night|夜,よる
+sunset|夕焼け,ゆうやけ,夕日
+sunrise|日の出,朝焼け
+dusk|夕暮れ,たそがれ
+dawn|夜明け,よあけ
+golden hour|黄金色の光,マジックアワー
+blue sky|青空,あおぞら
+night sky|夜空,よぞら
+starry sky|星空,ほしぞら
+cloud|雲,くも
+cloudy sky|曇り空,くもり
+sky|空,そら
+moon|月,つき
+full moon|満月,まんげつ
+crescent moon|三日月,みかづき
+milky way|天の川,あまのがわ
+shooting star|流れ星,ながれぼし
+aurora|オーロラ
+rainbow|虹,にじ
+rain|雨,あめ
+puddle|水たまり,みずたまり
+snow|雪,ゆき
+snowing|雪が降る
+fog|霧,きり
+wind|風,かぜ
+lightning|稲妻,雷,かみなり
+fireworks|花火,はなび
+sunlight|日差し,ひざし,太陽光
+sunbeam|光の筋,木漏れ日の光
+dappled sunlight|木漏れ日,こもれび
+light rays|光線,こうせん
+backlighting|逆光,ぎゃっこう
+rim light|縁の光,リムライト
+soft lighting|柔らかい光
+dramatic lighting|劇的な光
+cinematic lighting|映画のような光
+neon lights|ネオン,ネオンライト
+candlelight|ろうそくの明かり
+moonlight|月明かり,つきあかり
+volumetric lighting|空気感のある光
+lens flare|レンズフレア
+light particles|光の粒,ひかりのつぶ
+sparkle|きらめき,キラキラ
+petals|花びら,はなびら
+cherry blossoms|桜,さくら
+falling petals|舞う花びら
+autumn leaves|紅葉,もみじ,こうよう
+falling leaves|舞う落ち葉
+bubble|泡,シャボン玉
+fireflies|蛍,ほたる
+water drop|水滴,しずく
+fire|炎,ほのお
+smoke|煙,けむり
+magic|魔法,まほう
+magic circle|魔法陣,まほうじん
+spring (season)|春,はる
+summer|夏,なつ
+autumn|秋,あき
+winter|冬,ふゆ
+christmas|クリスマス
+halloween|ハロウィン
+new year|お正月,新年
+valentine|バレンタイン
+# 画風
+masterpiece|傑作,最高傑作
+best quality|最高画質
+highly detailed|高精細,描き込み
+anime coloring|アニメ塗り
+anime screenshot|アニメのワンシーン
+flat color|フラット塗り,べた塗り
+cel shading|セルルック
+watercolor (medium)|水彩,すいさい
+oil painting (medium)|油絵,あぶらえ
+sketch|スケッチ,ラフ
+lineart|線画,せんが
+monochrome|モノクロ,白黒
+greyscale|グレースケール
+pastel colors|パステルカラー
+muted color|くすみカラー
+vibrant colors|鮮やかな色
+limited palette|限定色
+retro artstyle|レトロ画風
+1990s (style)|90年代風
+1980s (style)|80年代風
+pixel art|ドット絵,ピクセルアート
+ink (medium)|墨絵,インク
+ukiyo-e|浮世絵,うきよえ
+impressionism|印象派
+minimalism|ミニマル
+painterly|絵画風
+soft shading|柔らかい影
+high contrast|高コントラスト
+film grain|フィルム風の粒子
+chromatic aberration|色収差
+white outline|白フチ
+border|枠,フチ
+sticker|ステッカー風
+poster (medium)|ポスター風
+comic|漫画風,コマ割り
+game cg|ゲームCG風
+concept art|コンセプトアート
+isometric|アイソメトリック
+# 生き物・食べ物
+cat|猫,ねこ
+black cat|黒猫,くろねこ
+dog|犬,いぬ
+shiba inu|柴犬,しばいぬ
+rabbit|うさぎ,兎
+fox|狐,きつね
+bird|鳥,とり
+owl|ふくろう
+penguin|ペンギン
+butterfly|蝶,ちょうちょ
+fish|魚,さかな
+goldfish|金魚,きんぎょ
+jellyfish|くらげ
+whale|鯨,くじら
+dolphin|イルカ
+dragon|ドラゴン,りゅう
+wolf|狼,おおかみ
+horse|馬,うま
+bear|熊,くま
+hamster|ハムスター
+food|食べ物,たべもの
+cake|ケーキ
+strawberry shortcake|苺のショートケーキ
+ice cream|アイスクリーム
+parfait|パフェ
+pancake|パンケーキ
+doughnut|ドーナツ
+macaron|マカロン
+chocolate|チョコレート
+candy|飴,キャンディ
+cotton candy|綿あめ,わたあめ
+taiyaki|たい焼き
+onigiri|おにぎり
+sushi|寿司,すし
+ramen|ラーメン
+bento|お弁当,べんとう
+hamburger|ハンバーガー
+pizza|ピザ
+bread|パン
+fruit|果物,くだもの
+strawberry|いちご,苺
+apple|りんご
+watermelon|スイカ
+coffee|コーヒー
+tea|紅茶,お茶
+bubble tea|タピオカ

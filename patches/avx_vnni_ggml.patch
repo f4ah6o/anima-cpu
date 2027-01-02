@@ -1,0 +1,458 @@
+--- a/src/ggml-cpu/fast/kq-matmul.cpp	2026-12-30 21:42:26.450530490 +0900
++++ b/src/ggml-cpu/fast/kq-matmul.cpp	2026-12-30 21:42:26.450530490 +0900
+@@ -181,6 +181,455 @@
+     return true;
+ }
+ 
++#elif defined(__AVX2__) && defined(__AVXVNNI__) && defined(__FMA__) && defined(__F16C__)
++
++#include "ggml-impl.h"
++#include "ggml-cpu-impl.h"
++#include "ggml-threading.h"
++#include "../quants.h"
++
++#include <immintrin.h>
++#include <algorithm>
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++namespace {
++
++// 256-bit AVX2 + AVX-VNNI kernel for Q4_K / Q6_K x F32 (e.g. Intel 12th-14th gen Alder Lake / Raptor Lake)
++// NC = 16 columns per tile (2 x 8-lane YMM), NR = 3 rows per microkernel (15 YMM regs, zero spills)
++constexpr int NC         = 16;
++constexpr int NR         = 3;
++constexpr int GROUPS     = 8;
++constexpr int CHUNK_ROWS = 48;
++constexpr int PART_TILES = 8;
++
++struct alignas(64) act_sb {
++    uint8_t a[64][NC][4];  // values + 128, four neighbours of a column together
++    int16_t s[4][NC][2];   // sums of 32 values, two together (Q4_K only)
++    float   d[NC];
++};
++
++struct alignas(64) wgt_sb {
++    int8_t  w[NR][256];
++    int32_t scale[NR][16];
++    int16_t mins[NR][8];
++    int32_t fix[NR];
++    float   d[NR], dmin[NR];
++};
++
++template <typename block> struct traits;
++template <> struct traits<block_q4_K> { static constexpr int blocks = 8;  static constexpr bool mins = true; };
++template <> struct traits<block_q6_K> { static constexpr int blocks = 16; static constexpr bool mins = false; };
++
++struct alignas(64) counter {
++    std::atomic<int64_t> next;
++};
++
++struct job {
++    int64_t K, R, N;
++    int     nb, tiles, parts;
++    size_t  tile_bytes() const { return sizeof(act_sb) * nb; }
++    int     part_begin(int p) const { return (int) ((int64_t) p * tiles / parts); }
++};
++
++job make_job(int64_t K, int64_t R, int64_t N) {
++    job j;
++    j.K     = K;
++    j.R     = R;
++    j.N     = N;
++    j.nb    = (int) (K / QK_K);
++    j.tiles = (int) ((N + NC - 1) / NC);
++    j.parts = std::max(1, (j.tiles + PART_TILES / 2) / PART_TILES);
++    return j;
++}
++
++constexpr size_t scratch_bytes = sizeof(wgt_sb) * GROUPS + sizeof(float) * CHUNK_ROWS * NC * (2 * PART_TILES);
++
++size_t work_bytes(const job & j, int nth) {
++    return 64 + sizeof(counter) * j.parts + j.tile_bytes() * j.tiles + GGML_PAD(scratch_bytes, 64) * nth;
++}
++
++inline int32_t hsum_epi32_256(__m256i v) {
++    __m128i lo = _mm256_castsi256_si128(v);
++    __m128i hi = _mm256_extracti128_si256(v, 1);
++    __m128i s  = _mm_add_epi32(lo, hi);
++    s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0x4E));
++    s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0xB1));
++    return _mm_cvtsi128_si32(s);
++}
++
++inline void unpack(const block_q4_K * x, wgt_sb * o, int r) {
++    uint32_t u[4];
++    memcpy(u, x->scales, 12);
++    u[3]                = ((u[2] >> 4) & 0x0f0f0f0f) | (((u[1] >> 6) & 0x03030303) << 4);
++    const uint32_t uaux = u[1] & 0x3f3f3f3f;
++    u[1]                = (u[2] & 0x0f0f0f0f) | (((u[0] >> 6) & 0x03030303) << 4);
++    u[2]                = uaux;
++    u[0] &= 0x3f3f3f3f;
++    const __m128i su = _mm_set_epi32((int) u[3], (int) u[2], (int) u[1], (int) u[0]);
++    _mm256_store_si256((__m256i *) o->scale[r], _mm256_cvtepu8_epi32(su));
++    _mm_store_si128((__m128i *) o->mins[r], _mm_cvtepu8_epi16(_mm_srli_si128(su, 8)));
++
++    const __m256i m4  = _mm256_set1_epi8(15);
++    const __m256i one = _mm256_set1_epi8(1);
++    int32_t fix_sum = 0;
++    for (int j = 0; j < 4; j++) {
++        const __m256i b  = _mm256_loadu_si256((const __m256i *) (x->qs + 32 * j));
++        const __m256i lo = _mm256_and_si256(b, m4);
++        const __m256i hi = _mm256_and_si256(_mm256_srli_epi16(b, 4), m4);
++        _mm256_store_si256((__m256i *) (o->w[r] + 64 * j), lo);
++        _mm256_store_si256((__m256i *) (o->w[r] + 64 * j + 32), hi);
++        const __m256i slo = _mm256_dpbusd_epi32(_mm256_setzero_si256(), one, lo);
++        const __m256i shi = _mm256_dpbusd_epi32(_mm256_setzero_si256(), one, hi);
++        fix_sum += hsum_epi32_256(slo) * o->scale[r][2 * j] + hsum_epi32_256(shi) * o->scale[r][2 * j + 1];
++    }
++    o->fix[r] = -128 * fix_sum;
++    const __m128 dd = _mm_cvtph_ps(_mm_cvtsi32_si128((int) (x->d | (uint32_t) x->dmin << 16)));
++    o->d[r]         = _mm_cvtss_f32(dd);
++    o->dmin[r]      = _mm_cvtss_f32(_mm_movehdup_ps(dd));
++}
++
++inline void unpack(const block_q6_K * x, wgt_sb * o, int r) {
++    const __m256i m15 = _mm256_set1_epi8(15), h48 = _mm256_set1_epi8(48), m32 = _mm256_set1_epi8(32), one = _mm256_set1_epi8(1);
++    for (int i = 0; i < 16; i++) {
++        o->scale[r][i] = x->scales[i];
++    }
++    int32_t fix_sum = 0;
++    for (int j = 0; j < 2; j++) {
++        const __m256i l0 = _mm256_loadu_si256((const __m256i *) (x->ql + 64 * j));
++        const __m256i l1 = _mm256_loadu_si256((const __m256i *) (x->ql + 64 * j + 32));
++        const __m256i h0 = _mm256_loadu_si256((const __m256i *) (x->qh + 32 * j));
++        const __m256i w0 = _mm256_sub_epi8(_mm256_or_si256(_mm256_and_si256(l0, m15), _mm256_and_si256(_mm256_slli_epi16(h0, 4), h48)), m32);
++        const __m256i w1 = _mm256_sub_epi8(_mm256_or_si256(_mm256_and_si256(l1, m15), _mm256_and_si256(_mm256_slli_epi16(h0, 2), h48)), m32);
++        const __m256i w2 = _mm256_sub_epi8(_mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(l0, 4), m15), _mm256_and_si256(h0, h48)), m32);
++        const __m256i w3 = _mm256_sub_epi8(_mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(l1, 4), m15), _mm256_and_si256(_mm256_srli_epi16(h0, 2), h48)), m32);
++        const __m256i ws[4] = {w0, w1, w2, w3};
++        for (int k = 0; k < 4; k++) {
++            _mm256_store_si256((__m256i *) (o->w[r] + 128 * j + 32 * k), ws[k]);
++            const __m256i p = _mm256_dpbusd_epi32(_mm256_setzero_si256(), one, ws[k]);
++            __m128i lo = _mm256_castsi256_si128(p);
++            __m128i hi = _mm256_extracti128_si256(p, 1);
++            lo = _mm_add_epi32(lo, _mm_shuffle_epi32(lo, 0x4E));
++            lo = _mm_add_epi32(lo, _mm_shuffle_epi32(lo, 0xB1));
++            hi = _mm_add_epi32(hi, _mm_shuffle_epi32(hi, 0x4E));
++            hi = _mm_add_epi32(hi, _mm_shuffle_epi32(hi, 0xB1));
++            fix_sum += _mm_cvtsi128_si32(lo) * o->scale[r][8 * j + 2 * k] + _mm_cvtsi128_si32(hi) * o->scale[r][8 * j + 2 * k + 1];
++        }
++    }
++    o->fix[r] = -128 * fix_sum;
++    o->d[r]   = _cvtsh_ss(x->d);
++}
++
++inline void transpose8(__m256i * v) {  // 8 x 8 int32
++    __m256i t[8];
++    for (int i = 0; i < 8; i += 2) {
++        t[i]     = _mm256_unpacklo_epi32(v[i], v[i + 1]);
++        t[i + 1] = _mm256_unpackhi_epi32(v[i], v[i + 1]);
++    }
++    for (int i = 0; i < 8; i += 4) {
++        v[i]     = _mm256_unpacklo_epi64(t[i], t[i + 2]);
++        v[i + 1] = _mm256_unpackhi_epi64(t[i], t[i + 2]);
++        v[i + 2] = _mm256_unpacklo_epi64(t[i + 1], t[i + 3]);
++        v[i + 3] = _mm256_unpackhi_epi64(t[i + 1], t[i + 3]);
++    }
++    for (int i = 0; i < 4; i++) {
++        t[i]     = _mm256_permute2x128_si256(v[i], v[i + 4], 0x20);
++        t[i + 4] = _mm256_permute2x128_si256(v[i], v[i + 4], 0x31);
++    }
++    for (int i = 0; i < 8; i++) v[i] = t[i];
++}
++
++inline float iscale256(const float * x) {
++    __m256 hi = _mm256_loadu_ps(x), lo = hi, hi2 = _mm256_loadu_ps(x + 8), lo2 = hi2;
++    for (int j = 16; j < 256; j += 16) {
++        const __m256 u = _mm256_loadu_ps(x + j), v = _mm256_loadu_ps(x + j + 8);
++        hi  = _mm256_max_ps(hi, u);
++        lo  = _mm256_min_ps(lo, u);
++        hi2 = _mm256_max_ps(hi2, v);
++        lo2 = _mm256_min_ps(lo2, v);
++    }
++    hi = _mm256_max_ps(hi, hi2);
++    lo = _mm256_min_ps(lo, lo2);
++    __m128 h128 = _mm_max_ps(_mm256_castps256_ps128(hi), _mm256_extractf128_ps(hi, 1));
++    h128 = _mm_max_ps(h128, _mm_movehl_ps(h128, h128));
++    h128 = _mm_max_ss(h128, _mm_shuffle_ps(h128, h128, 1));
++    __m128 l128 = _mm_min_ps(_mm256_castps256_ps128(lo), _mm256_extractf128_ps(lo, 1));
++    l128 = _mm_min_ps(l128, _mm_movehl_ps(l128, l128));
++    l128 = _mm_min_ss(l128, _mm_shuffle_ps(l128, l128, 1));
++    const float vmax = _mm_cvtss_f32(h128), vmin = _mm_cvtss_f32(l128);
++    float max = vmax > -vmin ? vmax : vmin;
++    if (max == 0.0f) return 0.0f;
++    if (vmax == -vmin) {
++        for (int j = 0; j < 256; j++) {
++            if (x[j] == vmax || x[j] == vmin) { max = x[j]; break; }
++        }
++    }
++    return -127.f / max;
++}
++
++template <bool MINS>
++inline void pack8(const float * const * x, act_sb * o, int half) {
++    const __m256i one = _mm256_set1_epi8(1), x80 = _mm256_set1_epi8((char) 0x80);
++    alignas(32) float is[8], d[8];
++    for (int c = 0; c < 8; c++) {
++        is[c] = x[c] ? iscale256(x[c]) : 0.0f;
++        d[c]  = is[c] != 0.0f ? 1.0f / is[c] : 0.0f;
++    }
++    _mm256_store_ps(o->d + 8 * half, _mm256_load_ps(d));
++    for (int k = 0; k < 8; k++) {  // 8 chunks of 32 values = 256
++        __m256i v[8];
++        for (int c = 0; c < 8; c++) {
++            if (is[c] == 0.0f) {
++                v[c] = _mm256_setzero_si256();
++                continue;
++            }
++            const float * p  = x[c] + 32 * k;
++            const __m256  vs = _mm256_set1_ps(is[c]);
++            const __m256i a0 = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(p), vs));
++            const __m256i a1 = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(p + 8), vs));
++            const __m256i a2 = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(p + 16), vs));
++            const __m256i a3 = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(p + 24), vs));
++            // Pack 32 int32 -> 32 int8 in lane-correct order
++            __m256i p01 = _mm256_packs_epi32(a0, a1);
++            __m256i p23 = _mm256_packs_epi32(a2, a3);
++            __m256i b   = _mm256_packs_epi16(p01, p23);
++            // Fix AVX2 128-bit lane interleaving: [0..3, 8..11, 16..19, 24..27 | 4..7, 12..15, 20..23, 28..31]
++            v[c] = _mm256_permutevar8x32_epi32(b, _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7));
++        }
++        transpose8(v);
++        __m256i * a = (__m256i *) o->a[8 * k] + half;
++        if constexpr (MINS) {
++            __m256i s = _mm256_setzero_si256();
++            for (int g = 0; g < 8; g++) {
++                s = _mm256_dpbusd_epi32(s, one, v[g]);
++            }
++            alignas(32) int32_t tmp[8];
++            _mm256_store_si256((__m256i *) tmp, s);
++            for (int c = 0; c < 8; c++) {
++                o->s[k / 2][8 * half + c][k & 1] = (int16_t) tmp[c];
++            }
++        }
++        for (int g = 0; g < 8; g++) {
++            _mm256_store_si256(a + 2 * g, _mm256_xor_si256(v[g], x80));
++        }
++    }
++}
++
++template <typename block>
++void pack(const job & j, const char * x, size_t nb1, act_sb * act, int ith, int nth) {
++    const int64_t halves = (int64_t) j.tiles * 2, h0 = halves * ith / nth, h1 = halves * (ith + 1) / nth;
++    for (int64_t h = h0; h < h1; h++) {
++        const float * col[8], * cur[8];
++        for (int c = 0; c < 8; c++) {
++            const int64_t n = h * 8 + c;
++            col[c] = n < j.N ? (const float *) (x + n * nb1) : nullptr;
++        }
++        act_sb * t = act + (h / 2) * j.nb;
++        for (int i = 0; i < j.nb; i++) {
++            for (int c = 0; c < 8; c++) {
++                cur[c] = col[c] ? col[c] + QK_K * i : nullptr;
++            }
++            pack8<traits<block>::mins>(cur, t + i, (int) (h & 1));
++        }
++    }
++}
++
++template <typename block, int ROWS, int NZ, bool FIRST>
++inline void kernel(const wgt_sb * w, const act_sb * t, float * F /* [ROWS][NC] */) {
++    constexpr int  NB   = traits<block>::blocks;
++    constexpr int  NG   = 64 / NB;
++    constexpr bool MINS = traits<block>::mins;
++    __m256i S[ROWS][NZ];
++    for (int r = 0; r < ROWS; r++) {
++        for (int z = 0; z < NZ; z++) {
++            S[r][z] = _mm256_set1_epi32(w->fix[r]);
++        }
++    }
++    const __m256i * a = (const __m256i *) t->a;
++    for (int b = 0; b < NB; b++) {
++        __m256i A[ROWS][NZ];
++        for (int r = 0; r < ROWS; r++) {
++            for (int z = 0; z < NZ; z++) {
++                A[r][z] = _mm256_setzero_si256();
++            }
++        }
++        for (int g = 0; g < NG; g++, a += 2) {
++            __m256i v[NZ];
++            for (int z = 0; z < NZ; z++) {
++                v[z] = _mm256_load_si256(a + z);
++            }
++#pragma GCC unroll 3
++            for (int r = 0; r < ROWS; r++) {
++                const __m256i q = _mm256_set1_epi32(((const int32_t *) w->w[r])[b * NG + g]);
++#pragma GCC unroll 2
++                for (int z = 0; z < NZ; z++) {
++                    A[r][z] = _mm256_dpbusd_epi32(A[r][z], v[z], q);
++                }
++            }
++        }
++#pragma GCC unroll 3
++        for (int r = 0; r < ROWS; r++) {
++            const __m256i s = _mm256_set1_epi32(w->scale[r][b]);
++#pragma GCC unroll 2
++            for (int z = 0; z < NZ; z++) {
++                S[r][z] = _mm256_add_epi32(S[r][z], _mm256_mullo_epi32(A[r][z], s));
++            }
++        }
++    }
++#pragma GCC unroll 2
++    for (int z = 0; z < NZ; z++) {
++        const __m256 d1 = _mm256_load_ps(t->d + 8 * z);
++#pragma GCC unroll 3
++        for (int r = 0; r < ROWS; r++) {
++            __m256 f = _mm256_mul_ps(_mm256_cvtepi32_ps(S[r][z]), _mm256_set1_ps(w->d[r]));
++            if constexpr (MINS) {
++                const int32_t * mn = (const int32_t *) w->mins[r];
++                __m256i m = _mm256_madd_epi16(_mm256_load_si256((const __m256i *) t->s[0] + z), _mm256_set1_epi32(mn[0]));
++#pragma GCC unroll 3
++                for (int p = 1; p < 4; p++) {
++                    m = _mm256_add_epi32(m, _mm256_madd_epi16(_mm256_load_si256((const __m256i *) t->s[p] + z), _mm256_set1_epi32(mn[p])));
++                }
++                f = _mm256_fnmadd_ps(_mm256_set1_ps(w->dmin[r]), _mm256_cvtepi32_ps(m), f);
++            }
++            float * o = F + r * NC + 8 * z;
++            _mm256_store_ps(o, _mm256_fmadd_ps(f, d1, FIRST ? _mm256_setzero_ps() : _mm256_load_ps(o)));
++        }
++    }
++}
++
++struct row_groups {
++    int     count = 0;
++    int16_t start[64];
++    int8_t  rows[64];
++    explicit row_groups(int n) {
++        for (int r = 0; r < n; r += NR) {
++            start[count] = (int16_t) r;
++            rows[count]  = (int8_t) NR;
++            count++;
++        }
++    }
++};
++
++template <typename block, int NZ, bool FIRST>
++__attribute__((noinline)) void tile_pass(const wgt_sb * u, const row_groups & g, int g0, int g1, const act_sb * t, float * F) {
++    for (int k = g0; k < g1; k++, u++) {
++        kernel<block, NR, NZ, FIRST>(u, t, F + g.start[k] * NC);
++    }
++}
++
++template <typename block>
++void multiply(const block * w, size_t row_blocks, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, wgt_sb * u, float * F, int f_rows) {
++    const row_groups g(n);
++    for (int i = 0; i < nb; i++) {
++        for (int g0 = 0; g0 < g.count; g0 += GROUPS) {
++            const int g1 = std::min(g.count, g0 + GROUPS);
++            for (int k = g0; k < g1; k++) {
++                for (int r = 0; r < g.rows[k]; r++) {
++                    const block * x = w + (r0 + std::min(g.start[k] + r, n - 1)) * row_blocks + i;
++                    unpack(x, u + (k - g0), r);
++                }
++            }
++            for (int t = t0; t < t1; t++) {
++                const act_sb * a = act + (size_t) t * nb + i;
++                float *        f = F + (size_t) (t - t0) * f_rows * NC;
++                if (t == half_tile) {
++                    i == 0 ? tile_pass<block, 1, true>(u, g, g0, g1, a, f) : tile_pass<block, 1, false>(u, g, g0, g1, a, f);
++                } else {
++                    i == 0 ? tile_pass<block, 2, true>(u, g, g0, g1, a, f) : tile_pass<block, 2, false>(u, g, g0, g1, a, f);
++                }
++            }
++        }
++    }
++}
++
++inline void store(const job & j, const float * F, int t, int64_t r0, int n, char * dst, size_t nb1) {
++    const int64_t c0 = (int64_t) t * NC;
++    const int cols = (int) std::min<int64_t>(NC, j.N - c0);
++    for (int c = 0; c < cols; c++) {
++        float * o = (float *) (dst + (c0 + c) * nb1) + r0;
++        for (int r = 0; r < n; r++) {
++            o[r] = F[r * NC + c];
++        }
++    }
++}
++
++template <typename block>
++void run(const ggml_compute_params * params, ggml_tensor * dst) {
++    const ggml_tensor * src0 = dst->src[0];
++    const ggml_tensor * src1 = dst->src[1];
++    const job           j    = make_job(src0->ne[0], src0->ne[1], ggml_nrows(src1));
++    const int           ith = params->ith, nth = params->nth;
++
++    char *    base    = (char *) (((uintptr_t) params->wdata + 63) & ~(uintptr_t) 63);
++    counter * count   = (counter *) base;
++    act_sb *  act     = (act_sb *) (base + sizeof(counter) * j.parts);
++    char *    scratch = (char *) act + j.tile_bytes() * j.tiles + GGML_PAD(scratch_bytes, 64) * ith;
++    wgt_sb *  u       = (wgt_sb *) scratch;
++    float *   F       = (float *) (u + GROUPS);
++
++    if (ith == 0) {
++        for (int p = 0; p < j.parts; p++) {
++            count[p].next.store(0, std::memory_order_relaxed);
++        }
++    }
++    pack<block>(j, (const char *) src1->data, src1->nb[1], act, ith, nth);
++    ggml_barrier(params->threadpool);
++
++    const block * w          = (const block *) src0->data;
++    const size_t  row_blocks = src0->nb[1] / sizeof(block);
++    const int     half       = (j.N % NC > 0 && j.N % NC <= 8) ? (int) (j.N / NC) : -1;
++    for (int k = 0, first = (int) ((int64_t) ith * j.parts / nth); k < j.parts; k++) {
++        const int p = (first + k) % j.parts, t0 = j.part_begin(p), t1 = j.part_begin(p + 1);
++        for (;;) {
++            const int64_t r0 = count[p].next.fetch_add(CHUNK_ROWS, std::memory_order_relaxed);
++            if (r0 >= j.R) break;
++            const int n = (int) std::min<int64_t>(CHUNK_ROWS, j.R - r0);
++            multiply<block>(w, row_blocks, r0, n, act, j.nb, t0, t1, half, u, F, CHUNK_ROWS);
++            for (int t = t0; t < t1; t++) {
++                store(j, F + (size_t) (t - t0) * CHUNK_ROWS * NC, t, r0, n, (char *) dst->data, dst->nb[1]);
++            }
++        }
++    }
++}
++
++bool enabled() {
++    static const bool on = [] {
++        const char * e = std::getenv("SD_FAST_MATMUL");
++        return e == nullptr || std::strcmp(e, "0") != 0;
++    }();
++    return on;
++}
++
++bool supported(const ggml_tensor * dst) {
++    const ggml_tensor * src0 = dst->src[0];
++    const ggml_tensor * src1 = dst->src[1];
++    return enabled() && (src0->type == GGML_TYPE_Q4_K || src0->type == GGML_TYPE_Q6_K) && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
++           src0->extra == nullptr && src0->ne[2] == 1 && src0->ne[3] == 1 && src0->ne[0] % QK_K == 0 &&
++           src1->ne[1] >= 8 &&
++           src0->nb[0] == ggml_type_size(src0->type) && src1->nb[0] == sizeof(float) && dst->nb[0] == sizeof(float) &&
++           src1->nb[2] == src1->nb[1] * src1->ne[1] && src1->nb[3] == src1->nb[2] * src1->ne[2] &&
++           dst->nb[2] == dst->nb[1] * dst->ne[1] && dst->nb[3] == dst->nb[2] * dst->ne[2];
++}
++
++}  // namespace
++
++size_t ggml_fast_mul_mat_work_size(const struct ggml_tensor * dst, int n_tasks) {
++    if (!supported(dst)) return 0;
++    return work_bytes(make_job(dst->src[0]->ne[0], dst->src[0]->ne[1], ggml_nrows(dst->src[1])), n_tasks);
++}
++
++bool ggml_fast_mul_mat(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
++    if (params->use_ref || !supported(dst)) return false;
++    if (dst->src[0]->type == GGML_TYPE_Q4_K) {
++        run<block_q4_K>(params, dst);
++    } else {
++        run<block_q6_K>(params, dst);
++    }
++    return true;
++}
++
+ #else
+ 
+ size_t ggml_fast_mul_mat_work_size(const struct ggml_tensor *, int) { return 0; }
