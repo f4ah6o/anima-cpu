@@ -18,7 +18,7 @@
 # Files found in assets/ next to this script are used instead of being downloaded (same SHA256 check).
 set -euo pipefail
 
-VERSION=1.3-gemini1  # fork of sepiablue-ai/anima-cpu v1.3 (anima-lowmem-7 built-in fast engine) with Debian 12 / Gemini VM & parallel setup
+VERSION=1.6-gemini1  # fork of sepiablue-ai/anima-cpu v1.6 (anima-lowmem-9, Steppe fast/HQ mode) with Debian 12 / Gemini VM & parallel setup
 
 SNAPREF=0
 FAST=0
@@ -62,13 +62,16 @@ case "$ANIMA_JOBS" in ''|*[!0-9]*) ANIMA_JOBS=6 ;; esac
 
 SNAPREF_MODEL='snapref_v3.safetensors|763737160|bb386052eb97e8339c26711c05d297fbd5e7e555dedf29ab2f01542b62bbc655|https://huggingface.co/0ppxnhximxr/snapref-v3/resolve/main/snapref_v3.safetensors'
 
+# the model that makes a picture twice as large, for the fast mode (--fast)
+STEPPE_MODEL='steppe-wan21.safetensors|39064216|5fc67dd2515788637010f42bf5436152295a240cc9840c86bdc746fb1e61a779|https://huggingface.co/TensorForger/Steppe-Wan2.1/resolve/8dab912655c383d835647f488aaba4bec45aefe1/steppe_wan_2_1_20M_1step.safetensors'
+
 # sd-cli: stable-diffusion.cpp master-1239-786ac39 with SnapRef (fork sepiablue-ai/stable-diffusion.cpp, branch
 # anima-snapref, c449be7) and the patches in patches/, built with the CMake options of the upstream
-# Linux release plus GGML_LLAMAFILE=ON. The source is branch anima-lowmem; `sd-cli --version` tells the commit.
+# Linux release plus GGML_LLAMAFILE=ON. The source is branch anima-lowmem-9; `sd-cli --version` tells the commit.
 # It goes to bin-lowmem/, so that a bin/ or bin-snapref/ of an earlier anima-cpu stays as it is.
-SD_TAG=anima-lowmem-7
-SD_URL=https://github.com/sepiablue-ai/stable-diffusion.cpp/releases/download/anima-lowmem-7/sd-anima-lowmem-7-bin-Linux-Ubuntu-24.04-x86_64.zip
-SD_SHA=2b862e82ab72d71c20512e6bea404c3158c254a76f6f6e6c7985dc6c0e19f9fa
+SD_TAG=anima-lowmem-9
+SD_URL=https://github.com/sepiablue-ai/stable-diffusion.cpp/releases/download/anima-lowmem-9/sd-anima-lowmem-9-bin-Linux-Ubuntu-24.04-x86_64.zip
+SD_SHA=249635ad680c4ad67fff10f1f07cfd9bd9acf2016a4304ad6549407ea12e60a6
 
 # saved as | bytes | SHA256 | URL
 MODELS='
@@ -423,13 +426,27 @@ EOF
   PIDS+=($!)
 fi
 
+# --- the fast mode: non-fatal if it fails, because everything else works without it ---
+IFS='|' read -r name size sha url << EOF
+$STEPPE_MODEL
+EOF
+fetch "$url" "$name" "$sha" "$size" 1 &
+STEPPE_PID=$!
+
 FAILED=0
 for pid in "${PIDS[@]}"; do
   if ! wait "$pid"; then
     FAILED=1
   fi
 done
+STEPPE_FAILED=0
+if ! wait "$STEPPE_PID"; then
+  STEPPE_FAILED=1
+fi
 [ "$FAILED" = 0 ] || fail "one or more downloads or setup steps failed (re-run install.sh to resume)"
+if [ "$STEPPE_FAILED" != 0 ]; then
+  say "warning: the model of the fast mode is missing, so --fast draws at normal speed. Run this again to get it"
+fi
 
 write_auto_launcher
 
