@@ -109,7 +109,7 @@ with (a.output/'cli.log').open('w') as log:
                 av=int(re.search(r'^MemAvailable:\s+(\d+)',pathlib.Path('/proc/meminfo').read_text(),re.M).group(1));s['available']=av; s['effective_available']=effective_available_kib(child.pid)
                 try:
                     io=pathlib.Path(f'/proc/{child.pid}/io').read_text()
-                    s.update({k:int(v) for k,n in []}) if False else s.update({k:int(v) for k,v in re.findall(r'^(read_bytes|write_bytes|rchar|wchar):\s+(\d+)',io,re.M)})
+                    s.update({k:int(v) for k,v in re.findall(r'^(read_bytes|write_bytes|rchar|wchar):\s+(\d+)',io,re.M)})
                 except OSError:pass
                 try:
                     cg=cgroup_path(child.pid)
