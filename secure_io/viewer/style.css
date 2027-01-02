@@ -43,3 +43,8 @@ textarea{font:inherit;width:100%;border:1px solid #b3b9d2;border-radius:10px;pad
 #seal:disabled{opacity:.5;cursor:default}
 #composer:not([hidden])+.inputs{display:block}
 #composer:not([hidden])+.inputs label{padding:.9rem}
+
+#keyTools{margin-top:1rem;text-align:center}
+#keyTools small{display:block;overflow-wrap:anywhere}
+#keyHelp:not(:empty){font-weight:600;color:#185f55}
+#newKey{margin:auto;background:#efefff;color:#4039c2;padding:.75rem 1rem}

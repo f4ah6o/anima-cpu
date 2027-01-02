@@ -38,12 +38,33 @@ with sync_playwright() as pw:
         page.locator("#write").click()
         page.locator("#positive").fill("green hills, blue sky")
         page.locator("#negative").fill("文字, blur")
-        page.locator("#key").set_input_files(root / "key")
+        def download_key():
+            with page.expect_download() as event:
+                page.locator("#newKey").click()
+            assert event.value.suggested_filename.endswith(".key")
+            data = event.value.path().read_bytes()
+            assert len(data) == 32
+            return data
+
+        page.locator("#key").set_input_files(root / "cli-key")
+        expect(page.locator("#seal")).to_be_enabled()
+        first = download_key()
+        assert download_key() == first
+        page.locator("#reset").click()
+        expect(page.locator("#keyHelp")).to_be_empty()
+        expect(page.locator("#seal")).to_be_disabled()
+        page.locator("#positive").fill("green hills, blue sky")
+        page.locator("#negative").fill("文字, blur")
+        fresh = download_key()
+        assert fresh != first
+        (root / "key").write_bytes(fresh)
+        (root / "key").chmod(0o600)
         with page.expect_download() as download:
             page.locator("#seal").click()
         download.value.save_as(root / "request")
         expect(page.locator("#positive")).to_have_value("")
         expect(page.locator("#negative")).to_have_value("")
+        expect(page.locator("#keyHelp")).to_be_empty()
         assert page.evaluate("writes===0 && !localStorage.length && !sessionStorage.length && !document.cookie")
         assert not seen, seen
         browser.close()

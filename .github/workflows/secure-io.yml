@@ -25,7 +25,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          python -m secure_io keygen -o "$work/key"
+          python -m secure_io keygen -o "$work/cli-key"
           python secure_io/browser_check.py "$work" compose
           python -m secure_io run --key "$work/key" -i "$work/request" -o "$work/response"
           python -m secure_io decrypt --key "$work/key" -i "$work/response" | python -m secure_io decode -o "$work"

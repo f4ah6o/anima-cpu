@@ -30,3 +30,7 @@ Use one private --seen-dir per key shared by all workers on a filesystem support
 ## Browser request creation
 
 Choose プロンプトを暗号化, enter a positive prompt and optional negative prompt (up to 65535 UTF-8 bytes each), select the same private binary key as the CLI, and choose 暗号化して保存. The browser downloads request.anim with fresh random ID and nonce, using the pack defaults above. Use the run command above, then open the original request and response together in 復号して確認. Keep the key separate from these files. Switching modes clears input. Only the encrypted request is offered for download.
+
+### Create a key in the browser
+
+In プロンプトを暗号化 choose 新しい鍵を作成してダウンロード. The browser uses Web Crypto to generate 32 random bytes. The downloaded .key is already selected for this request. Confirm the download before encrypting. 同じ鍵を再ダウンロード retrieves the same key until you clear the form, select a different key, change modes, leave or finish encryption. The app cannot recover a lost key. Keep the file private and separate from encrypted messages. On Linux run chmod 600 on the downloaded key before giving its path to --key.

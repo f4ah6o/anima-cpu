@@ -1,6 +1,15 @@
 "use strict";
 const positive=$("positive"),negative=$("negative"),sealButton=$("seal")
+let generated=null
+const createLabel=$("newKey").textContent
+function dropKey(){
+  if(generated)URL.revokeObjectURL(generated.url)
+  generated=null
+  $("newKey").textContent=createLabel
+  $("keyHelp").textContent=""
+}
 function resetDraft(){
+  dropKey()
   positive.value=negative.value=""
   sealButton.disabled=true
 }
@@ -8,6 +17,7 @@ function mode(write){
   clearView()
   resetDraft()
   $("composer").hidden=!write
+  $("keyTools").hidden=!write
   files.parentElement.parentElement.hidden=write
   button.hidden=write
   sealButton.hidden=!write
@@ -22,12 +32,36 @@ function updateDraft(){
   if(sealButton.hidden)return
   epoch++
   statusBox.textContent=""
-  const key=keyFile.files[0]
+  const key=generated?.file??keyFile.files[0]
   if(key && key.size!==32)statusBox.textContent="32 バイトの鍵を選択してください。"
   sealButton.disabled=!positive.value.trim()||key?.size!==32
 }
 for(const field of [positive,negative])field.oninput=updateDraft
-keyFile.addEventListener("change",updateDraft)
+keyFile.addEventListener("change",()=>{dropKey();updateDraft()})
+$("newKey").onclick=()=>{
+  try{
+    if(!generated){
+      const name="anima-"+crypto.randomUUID()+".key"
+      const bytes=crypto.getRandomValues(new Uint8Array(32))
+      try{
+        const file=new File([bytes],name,{type:"application/octet-stream"})
+        generated={file,url:URL.createObjectURL(file)}
+      }finally{bytes.fill(0)}
+      clearView()
+      $("keyText").textContent="新しい鍵を選択中（クリックで変更）"
+      keyFile.parentElement.classList.add("ready")
+      $("newKey").textContent="同じ鍵を再ダウンロード"
+      updateDraft()
+    }
+    const link=document.createElement("a")
+    link.href=generated.url
+    link.download=generated.file.name
+    link.click()
+    $("keyHelp").textContent=generated.file.name+" を使用します。暗号化する前にダウンロードを確認してください。"
+  }catch{
+    $("keyHelp").textContent="鍵をダウンロードできません。再試行するか、既存の鍵を選択してください。"
+  }
+}
 
 // Only text and small unsigned defaults are needed for this Request profile.
 function requestBytes(prompt,negativePrompt){
@@ -60,7 +94,7 @@ function requestBytes(prompt,negativePrompt){
   return out.subarray(0,pos)
 }
 sealButton.onclick=async()=>{
-  const id=++epoch,secret=keyFile.files[0]
+  const id=++epoch,secret=generated?.file??keyFile.files[0]
   let raw,plain
   sealButton.disabled=true
   statusBox.className=""

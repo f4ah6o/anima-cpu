@@ -14,7 +14,7 @@
 </div></header>
 <main class="wrap">
 <h1>暗号化・復号</h1>
-<p>プロンプトと画像はこの端末で処理します。入力内容や鍵を送信・保存しません。</p>
+<p>プロンプトと画像はこの端末で処理します。入力内容や鍵を送信せず、アプリに残しません。</p>
 <nav><button id="view" aria-pressed="true">復号して確認</button><button id="write" aria-pressed="false">プロンプトを暗号化</button></nav>
 <section class="form">
 <div id="composer" hidden>
@@ -36,6 +36,11 @@
 <svg viewBox="0 0 32 32"><path d="M19 19a8.5 8.5 0 1 0-6-6L3 23v6h6v-4h4v-4h4Z"/><circle cx="22" cy="10" r="2"/></svg>
 <b id="keyText">鍵ファイルを選択</b>
 <small>32 バイトのバイナリ鍵</small></label>
+<div id="keyTools" hidden>
+<button id="newKey">新しい鍵を作成してダウンロード</button>
+<small id="keyHelp" role="status"></small>
+<small>鍵は暗号化ファイルと別に保管してください。紛失すると復号できません。</small>
+</div>
 </div></div>
 <div class="actions">
 <button id="reset"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>すべて消去</button>
